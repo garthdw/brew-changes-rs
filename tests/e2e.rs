@@ -298,7 +298,7 @@ async fn upgrade_current() -> Result<()> {
         .into_iter()
         .filter(|call| call.starts_with("upgrade"))
         .collect();
-    assert_eq!(upgrades, ["upgrade e2e-tool"]);
+    assert_eq!(upgrades, ["upgrade --yes e2e-tool"]);
     session.send("q")?;
     let screen = session.wait_exit().await?;
     assert!(screen.contains("Upgraded 1 package(s)."), "{screen}");
@@ -319,7 +319,10 @@ async fn upgrade_all() -> Result<()> {
         .into_iter()
         .filter(|call| call.starts_with("upgrade"))
         .collect();
-    assert_eq!(upgrades, ["upgrade e2e-tool", "upgrade --cask e2e-app"]);
+    assert_eq!(
+        upgrades,
+        ["upgrade --yes e2e-tool", "upgrade --yes --cask e2e-app"]
+    );
     Ok(())
 }
 
