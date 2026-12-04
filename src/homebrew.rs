@@ -302,7 +302,7 @@ pub async fn resolve_info(
 }
 
 fn upgrade_args<'a>(names: &[&'a str], is_cask: bool) -> Vec<&'a str> {
-    ["upgrade"]
+    ["upgrade", "--yes"]
         .into_iter()
         .chain(is_cask.then_some("--cask"))
         .chain(names.iter().copied())
@@ -576,10 +576,10 @@ mod tests {
 
     #[test]
     fn upgrade_args_cases() {
-        assert_eq!(upgrade_args(&["git"], false), ["upgrade", "git"]);
+        assert_eq!(upgrade_args(&["git"], false), ["upgrade", "--yes", "git"]);
         assert_eq!(
             upgrade_args(&["a", "b"], true),
-            ["upgrade", "--cask", "a", "b"]
+            ["upgrade", "--yes", "--cask", "a", "b"]
         );
     }
 
