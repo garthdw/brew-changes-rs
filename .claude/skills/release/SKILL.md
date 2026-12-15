@@ -51,7 +51,9 @@ as part of creating the release — do not `git tag`/`git push` separately first
    ```
    Always show the drafted notes to the user and get a go-ahead before running this — creating a
    release is a visible, hard-to-cleanly-reverse action (it publishes binaries and updates the
-   shared tap formula).
+   shared tap formula). The question dialog hides the reply text above it, so notes written
+   only in the reply go unseen: put the complete notes verbatim in the question text itself
+   (version, target commit, then the full Markdown), not a summary or "these notes".
 
 5. **Sanity-check the workflow kicked off:**
    ```sh
