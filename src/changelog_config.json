@@ -61,6 +61,7 @@
   "iterm2": { "url": "https://iterm2.com/downloads.html", "heading": "[![]({*})iTerm2 {version} ({*}" },
   "jordanbaird-ice": { "repo": "jordanbaird/Ice" },
   "jupyterlab": { "repo": "jupyterlab/jupyterlab" },
+  "lame": { "url": "https://svn.code.sf.net/p/lame/svn/trunk/lame/doc/html/history.html" },
   "libarchive": { "repo": "libarchive/libarchive" },
   "libpng": { "url": "https://github.com/pnggroup/libpng/blob/libpng16/CHANGES", "heading": "Version {version} [{*}]", "order": "oldest-first" },
   "libpq": { "url": "https://www.postgresql.org/docs/release/{version}/" },
