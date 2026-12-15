@@ -68,8 +68,9 @@ fn render(token: Token<'_>, version: &str) -> String {
         Token::Literal(text) => text.to_string(),
         Token::Any => "{*}".to_string(),
         Token::Whole => version.to_string(),
+        // A cask's build suffix ("31.1-1") isn't a version part.
         Token::Parts { count, separator } => version
-            .split('.')
+            .split(['.', '-'])
             .take(count)
             .collect::<Vec<_>>()
             .join(&separator.to_string()),
@@ -198,6 +199,8 @@ mod tests {
             ),
             ("{major.minor.patch}", "1.97.57.0", "1.97.57"),
             ("{major.minor.patch}", "9.18", "9.18"),
+            ("{major.minor}", "31.1-1", "31.1"),
+            ("{major-minor-patch}", "26.10.0.1", "26-10-0"),
             ("{{{ {version}", "2.0", "{{{ 2.0"),
             ("{unknown} {minor}", "2.0", "{unknown} {minor}"),
             ("{major.patch}", "2.0", "{major.patch}"),
