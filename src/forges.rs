@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use htmd::HtmlToMarkdown;
+use htmd::element_handler::{Element, HandlerResult, Handlers};
 use htmd::options::{BulletListMarker, HrStyle, Options};
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -249,12 +250,33 @@ fn html_to_markdown(html: &str, page_url: &str) -> Result<String> {
             ..Options::default()
         })
         .skip_tags(vec!["script", "style", "head"])
+        .add_handler(vec!["a"], heading_link_handler)
         .build();
     let markdown = converter.convert(html)?;
     Ok(match Url::parse(page_url) {
         Ok(base) => absolutize_links(&markdown, &base),
         Err(_) => markdown,
     })
+}
+
+/// htmd converts a link's content as inline text, which flattens a heading
+/// inside it (1Password wraps each release heading in an anchor link). Such a
+/// link is dropped so its heading stays a heading.
+fn heading_link_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
+    let contains_heading = element
+        .node
+        .find(|node| {
+            matches!(
+                node.tag_name(),
+                Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+            )
+        })
+        .is_some();
+    if element.context.is_block() && contains_heading {
+        Some(handlers.walk_children(element.node, element.context))
+    } else {
+        handlers.fallback(element)
+    }
 }
 
 fn absolutize_links(markdown: &str, base: &Url) -> String {
@@ -335,6 +357,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(got, ("## 1.2.3".into(), true));
+    }
+
+    #[test]
+    fn headings_inside_links_stay_headings() {
+        let html = r##"<html><body>
+            <a href="#app-1.2.3"><time>December 1, 2026</time><h6>App 1.2.3</h6></a>
+            <p>See <a href="/docs">the docs</a>.</p>
+        </body></html>"##;
+        let got = html_to_markdown(html, "https://example.com/changes").unwrap();
+        assert_eq!(
+            got,
+            "December 1, 2026\n\n###### App 1.2.3\n\nSee [the docs](https://example.com/docs)."
+        );
     }
 
     #[tokio::test]
