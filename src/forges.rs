@@ -250,7 +250,7 @@ fn html_to_markdown(html: &str, page_url: &str) -> Result<String> {
             ..Options::default()
         })
         .skip_tags(vec!["script", "style", "head"])
-        .add_handler(vec!["a"], heading_link_handler)
+        .add_handler(vec!["a"], link_handler)
         .build();
     let markdown = converter.convert(html)?;
     Ok(match Url::parse(page_url) {
@@ -259,10 +259,13 @@ fn html_to_markdown(html: &str, page_url: &str) -> Result<String> {
     })
 }
 
-/// htmd converts a link's content as inline text, which flattens a heading
-/// inside it (1Password wraps each release heading in an anchor link). Such a
-/// link is dropped so its heading stays a heading.
-fn heading_link_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
+/// Drops two kinds of link that would hide a version heading from
+/// `trim_to_range`:
+/// - one wrapping a heading (1Password's releases), because htmd converts a
+///   link's content as inline text, which flattens the heading;
+/// - one with nothing to show, such as the "copy link" anchor that docs sites
+///   (ngrok) put before a heading's text.
+fn link_handler(handlers: &dyn Handlers, element: &Element) -> Option<HandlerResult> {
     let contains_heading = element
         .node
         .find(|node| {
@@ -272,7 +275,16 @@ fn heading_link_handler(handlers: &dyn Handlers, element: &Element) -> Option<Ha
             )
         })
         .is_some();
-    if element.context.is_block() && contains_heading {
+    let is_empty = element
+        .node
+        .find(|node| {
+            node.tag_name() == Some("img")
+                || node.text().is_some_and(|text| !text.trim().is_empty())
+        })
+        .is_none();
+    if is_empty {
+        Some(String::new().into())
+    } else if element.context.is_block() && contains_heading {
         Some(handlers.walk_children(element.node, element.context))
     } else {
         handlers.fallback(element)
@@ -369,6 +381,19 @@ mod tests {
         assert_eq!(
             got,
             "December 1, 2026\n\n###### App 1.2.3\n\nSee [the docs](https://example.com/docs)."
+        );
+    }
+
+    #[test]
+    fn empty_links_are_dropped() {
+        let html = r##"<html><body>
+            <h3><a href="#app-1-2-3" aria-label="Link to heading"> </a><span>App 1.2.3 [2026-12-11]</span></h3>
+            <p><a href="/ci"><img src="/badge.png"></a></p>
+        </body></html>"##;
+        let got = html_to_markdown(html, "https://example.com/changes").unwrap();
+        assert_eq!(
+            got,
+            "### App 1.2.3 \\[2026-12-11\\]\n\n[![](https://example.com/badge.png)](https://example.com/ci)"
         );
     }
 
