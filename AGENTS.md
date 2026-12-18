@@ -34,7 +34,8 @@
 - Every issue gets one type label (`feature`, `bug`, `perf`, `chore`, `docs`, `exploration`, `tracker`); `needs-decision` and `parked` mark status.
 - A milestone is a deliverable: something that ships, with a description that says when it's done. It closes when it ships, and its "decisions and order" tracker issue drives it (the `milestone` skill). Ongoing concerns, such as performance, are labels, not milestones.
 - Add dependencies with `cargo add` at their latest version.
-- How-tos live as skills in `.claude/skills`: `release`, `milestone`, `bump-deps`. Read the one that fits before starting.
+- The docs in `docs/` follow `docs/contributing/writing-docs.md`. When a change makes a page wrong or incomplete, update the page in the same change.
+- How-tos live as skills in `.claude/skills`: `pr`, `release`, `milestone`, `bump-deps`. Read the one that fits before starting.
 
 # Project
 
@@ -52,6 +53,7 @@ scripts/run-with-fake-brew.sh [args]               # the TUI with a fake brew an
 cargo build --release --features timing           # then BREW_CHANGES_TIMING=<file> logs slow steps
 cargo flamegraph --profile profiling                 # release with symbols
 goreleaser release --snapshot --skip=publish --clean   # stages prebuilt/brew-changes-<target>/brew-changes (release.yml builds them)
+scripts/docs                                       # lint, link-check and build the docs site; `scripts/docs serve` previews it
 ```
 
 The shell is zsh, which doesn't word-split unquoted variables: with `args="--filter a --filter b"`, `validate-changelogs $args` gets one argument, so the filter is silently ignored and it validates the default top packages instead. Use an array (`args=(--filter a --filter b)`, then `"${args[@]}"`) or run the command under `bash -c`. Check that the output lists the packages you asked for.
