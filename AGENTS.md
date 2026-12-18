@@ -35,7 +35,7 @@
 - A milestone is a deliverable: something that ships, with a description that says when it's done. It closes when it ships, and its "decisions and order" tracker issue drives it (the `milestone` skill). Ongoing concerns, such as performance, are labels, not milestones.
 - Add dependencies with `cargo add` at their latest version.
 - The docs in `docs/` follow `docs/contributing/writing-docs.md`. When a change makes a page wrong or incomplete, update the page in the same change.
-- How-tos live as skills in `.claude/skills`: `release`, `milestone`, `bump-deps`. Read the one that fits before starting.
+- How-tos live as skills in `.claude/skills`: `pr`, `release`, `milestone`, `bump-deps`. Read the one that fits before starting.
 
 # Project
 
