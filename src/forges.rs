@@ -232,6 +232,36 @@ impl Client {
                 retryable: false,
             })
     }
+
+    /// Fetches raw bytes (for images) up to `max_bytes`, without sending forge tokens.
+    pub async fn fetch_bytes(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+        timing_start!(start);
+        let mut response = self.http.get(url).send().await?;
+        let status = response.status();
+        record_timing!(start, "GET {url} {status} (image headers)");
+        if status != reqwest::StatusCode::OK {
+            return Err(StatusError {
+                url: url.into(),
+                status: status.as_u16(),
+            }
+            .into());
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > max_bytes as u64)
+        {
+            bail!("GET {url}: exceeds {max_bytes} bytes");
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if bytes.len().saturating_add(chunk.len()) > max_bytes {
+                bail!("GET {url}: exceeds {max_bytes} bytes");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        record_timing!(start, "GET {url} {} bytes (image)", bytes.len());
+        Ok(bytes)
+    }
 }
 
 fn is_timeout(error: &anyhow::Error) -> bool {

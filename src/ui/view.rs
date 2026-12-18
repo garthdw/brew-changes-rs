@@ -8,12 +8,13 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
+use ratatui_image::sliced::{SignedPosition, SlicedImage, SlicedProtocol};
 
 use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, FOOTER_LINES, Item, Popup, Upgrade};
 use super::keys::{self, Action};
-use super::markdown::{self, Link};
+use super::markdown::{self, ImageSlot, Link};
 use super::theme::Theme;
 use crate::forges::Stage;
 
@@ -131,20 +132,57 @@ pub fn links_in(app: &App, range: Range<usize>) -> Vec<Link> {
     links
 }
 
-/// Links move past the top border and the margin, border and padding.
+/// Images intersecting `range`, with their protocol and top-left position
+/// relative to `range.start` (which may be negative when scrolled partway off
+/// the top of the viewport).
+pub fn images_in(app: &App, range: Range<usize>) -> Vec<(SignedPosition, &SlicedProtocol)> {
+    let mut visible = vec![];
+    for (index, &start) in app.item_lines.iter().enumerate() {
+        let body_start = start + 1;
+        for slot in app.body_images(index) {
+            let image_start = body_start + slot.line;
+            let image_end = image_start + usize::from(slot.size.height);
+            if image_start >= range.end || image_end <= range.start {
+                continue;
+            }
+            let Some(protocol) = app.image_protocol(&slot.url) else {
+                continue;
+            };
+            let (Ok(x), Ok(y)) = (
+                i16::try_from(slot.column),
+                i16::try_from(image_start as isize - range.start as isize),
+            ) else {
+                continue;
+            };
+            visible.push((SignedPosition::from((x, y)), protocol));
+        }
+    }
+    visible
+}
+
+/// Links and images move past the top border and the margin, border and padding.
 pub fn frame_body(
     mut content: Vec<Line<'static>>,
     links: Vec<Link>,
+    images: Vec<ImageSlot>,
     loading: Option<&Stage>,
     tick: usize,
     theme: &Theme,
-) -> (Vec<Line<'static>>, Vec<Link>) {
+) -> (Vec<Line<'static>>, Vec<Link>, Vec<ImageSlot>) {
     let links = links
         .into_iter()
         .map(|link| Link {
             line: link.line + 1,
             columns: link.columns.start + 4..link.columns.end + 4,
             ..link
+        })
+        .collect();
+    let images = images
+        .into_iter()
+        .map(|image| ImageSlot {
+            line: image.line + 1,
+            column: image.column + 4,
+            ..image
         })
         .collect();
     if let Some(stage) = loading {
@@ -158,7 +196,7 @@ pub fn frame_body(
     if content.is_empty() {
         content.push(Line::styled("(empty)", theme.muted));
     }
-    (frame(content, theme), links)
+    (frame(content, theme), links, images)
 }
 
 fn row(app: &App, index: usize, item: &Item) -> Line<'static> {
@@ -320,12 +358,16 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Paragraph::new(Line::styled("Outdated packages:", app.theme.header)),
         header,
     );
-    let visible = lines_in(app, app.offset..app.offset + app.height as usize);
+    let range = app.offset..app.offset + app.height as usize;
+    let visible = lines_in(app, range.clone());
     frame.render_widget(Paragraph::new(visible), body);
-    // A link cell's forced width would hide the popup cells it spans.
+    // Link cells' forced widths and graphics protocols would bleed over popups.
     if app.popup.is_none() {
-        for link in links_in(app, app.offset..app.offset + app.height as usize) {
+        for link in links_in(app, range.clone()) {
             hyperlink(frame.buffer_mut(), body, &link);
+        }
+        for (position, protocol) in images_in(app, range) {
+            frame.render_widget(SlicedImage::new(protocol, position), body);
         }
     }
     let footer_line = match &app.notice {
@@ -887,5 +929,53 @@ mod tests {
         assert!(row(7).contains("keep"), "{rendered}");
         assert_eq!(row(8).trim(), "", "{rendered}");
         assert!(row(9).starts_with("[enter] expand/collapse"), "{rendered}");
+    }
+
+    #[test]
+    fn images_clip_when_scrolled_and_hide_behind_popups() {
+        let mut picker = ratatui_image::picker::Picker::halfblocks();
+        picker.set_protocol_type(ratatui_image::picker::ProtocolType::Kitty);
+        let mut app = app(vec![item("alpha")], 80).with_image_picker(Some(picker.clone()));
+        app.items[0].expanded = true;
+        app.update(Message::Fetched {
+            index: 0,
+            body: "![shot](https://cdn.example/shot.png)".into(),
+            filename: None,
+        });
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            40,
+            60,
+            image::Rgba([0, 128, 255, 255]),
+        ));
+        let loaded = crate::ui::app::encode_image(&picker, img, 74).unwrap();
+        let height = usize::from(loaded.protocol.size().height);
+        app.update(Message::ImageLoaded {
+            url: "https://cdn.example/shot.png".into(),
+            image: Some(loaded),
+        });
+
+        // Header row (0), top border (1), image starts at line 2, column 4.
+        let visible = images_in(&app, 0..10);
+        assert_eq!(visible.len(), 1);
+        assert_eq!((visible[0].0.x, visible[0].0.y), (4, 2));
+
+        // Scrolled 1 row into the image: y becomes -1.
+        let clipped = images_in(&app, 3..13);
+        assert_eq!(clipped.len(), 1);
+        assert_eq!((clipped[0].0.x, clipped[0].0.y), (4, -1));
+
+        // Scrolled completely past the image.
+        assert!(images_in(&app, 2 + height..12 + height).is_empty());
+
+        // Draws Kitty placeholder cells when no popup is open, and omits them under a popup.
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let with_image = format!("{:?}", terminal.backend().buffer());
+        assert!(with_image.contains('\u{10eeee}'), "{with_image}");
+
+        app.update(Message::Key("?".into()));
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let under_popup = format!("{:?}", terminal.backend().buffer());
+        assert!(!under_popup.contains('\u{10eeee}'), "{under_popup}");
     }
 }

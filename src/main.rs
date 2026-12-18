@@ -5,7 +5,7 @@ use brew_changes::forges::{Client, resolve_source};
 use brew_changes::homebrew::{self, brew_info_runner};
 use brew_changes::ui::app::{Item, Outcome, Upgrade};
 use brew_changes::ui::keys::Keymap;
-use brew_changes::ui::run::{detect_dark_background, run};
+use brew_changes::ui::run::{detect_dark_background, detect_image_picker, run};
 use brew_changes::ui::theme::ThemeConfig;
 use brew_changes::{record_timing, timed, timing, timing_start};
 
@@ -81,10 +81,11 @@ async fn run_app() -> Result<()> {
         "theme and background detection",
         theme_config.resolve(detect_dark_background)
     );
+    let image_picker = timed!("image protocol detection", detect_image_picker());
     record_timing!(start, "startup until the list is shown");
     let notice = info_error
         .map(|error| format!("brew info failed, so some changelogs are missing: {error:#}"));
-    let (outcome, items) = run(items, keymap, themes, active, client, notice).await?;
+    let (outcome, items) = run(items, keymap, themes, active, client, image_picker, notice).await?;
 
     if outcome != Outcome::UpgradeAll {
         match items
