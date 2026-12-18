@@ -49,21 +49,35 @@ pub fn record(start: std::time::Instant, label: std::fmt::Arguments<'_>) {
 }
 
 /// Starts a timer named `$start` for `record_timing!`.
+#[cfg(feature = "timing")]
 #[macro_export]
 macro_rules! timing_start {
     ($start:ident) => {
-        #[cfg(feature = "timing")]
         let $start = std::time::Instant::now();
     };
 }
 
+/// Starts a timer named `$start` for `record_timing!`.
+#[cfg(not(feature = "timing"))]
+#[macro_export]
+macro_rules! timing_start {
+    ($start:ident) => {};
+}
+
 /// Records the time since `timing_start!($start)`, labelled like `format!`.
+#[cfg(feature = "timing")]
 #[macro_export]
 macro_rules! record_timing {
     ($start:ident, $($label:tt)+) => {
-        #[cfg(feature = "timing")]
         $crate::timing::record($start, format_args!($($label)+));
     };
+}
+
+/// Records the time since `timing_start!($start)`, labelled like `format!`.
+#[cfg(not(feature = "timing"))]
+#[macro_export]
+macro_rules! record_timing {
+    ($start:ident, $($label:tt)+) => {};
 }
 
 /// Times an expression, which can end in `.await`.

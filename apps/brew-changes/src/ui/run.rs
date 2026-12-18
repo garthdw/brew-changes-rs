@@ -15,8 +15,8 @@ use super::app::{
 use super::keys::{Keymap, key_name};
 use super::theme::Theme;
 use super::view;
-use crate::forges::Client;
-use crate::homebrew;
+use brew_changes_core::forges::Client;
+use brew_changes_core::homebrew;
 
 /// Must run before the UI starts reading stdin, or the two race. Terminals
 /// that don't answer the query are assumed dark.

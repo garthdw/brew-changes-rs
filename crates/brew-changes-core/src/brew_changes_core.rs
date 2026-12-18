@@ -4,7 +4,6 @@ pub mod forges;
 pub mod homebrew;
 pub mod template;
 pub mod timing;
-pub mod ui;
 pub mod version;
 
 // GoReleaser sets this from the release tag; local builds fall back to Cargo.toml.

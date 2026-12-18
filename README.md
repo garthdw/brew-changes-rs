@@ -145,7 +145,7 @@ environment variable is set.
 
 ```sh
 cargo test
-cargo run                                          # the TUI
+cargo run --bin brew-changes                       # the TUI
 cargo run --bin validate-changelogs -- 100         # top 100 formulae
 cargo run --bin validate-changelogs -- 100 -cask   # top 100 casks
 cargo run --bin validate-changelogs -- -outdated   # this machine's outdated packages

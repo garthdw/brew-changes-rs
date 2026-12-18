@@ -12,7 +12,7 @@ Dependabot opens weekly grouped PRs for crates, Actions and the toolchain (`.git
 ## 1. Start
 
 - Require a clean tree. `git fetch origin`, then branch from `origin/HEAD` as `deps/YYYY-MM-DD`.
-- Record the current versions: `rust-toolchain.toml`, `[dependencies]` and `[dev-dependencies]` in `Cargo.toml`.
+- Record the current versions: `rust-toolchain.toml` and `[workspace.dependencies]` in `Cargo.toml`.
 
 ## 2. Bump
 
@@ -39,7 +39,7 @@ Ask with the question tool which new capabilities to take on. Implement them aft
 
 - The check line in `AGENTS.md`, including the `--features timing` clippy run. `tests/e2e.rs` needs tmux.
 - `cargo run --bin validate-changelogs -- 100` on the branch and on `main`, and compare: a change in how many packages resolve or fetch is a regression unless the report explains it.
-- If `aws-lc-sys` or `cargo-zigbuild` moved, build a Linux release binary with `cargo zigbuild --release --target x86_64-unknown-linux-musl`.
+- If `aws-lc-sys` or `cargo-zigbuild` moved, build a Linux release binary with `cargo zigbuild --release --bin brew-changes --target x86_64-unknown-linux-musl`.
 - Run the TUI with `scripts/run-with-fake-brew.sh` and expand a few changelogs. Say what couldn't be checked.
 
 ## 5. Commit and open a PR

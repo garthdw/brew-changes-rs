@@ -1,18 +1,20 @@
+mod ui;
+
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use brew_changes::forges::{Client, resolve_source};
-use brew_changes::homebrew::{self, brew_info_runner};
-use brew_changes::ui::app::{Item, Outcome, Upgrade};
-use brew_changes::ui::keys::Keymap;
-use brew_changes::ui::run::{detect_dark_background, detect_image_picker, run};
-use brew_changes::ui::theme::ThemeConfig;
-use brew_changes::{record_timing, timed, timing, timing_start};
+use brew_changes_core::forges::{Client, resolve_source};
+use brew_changes_core::homebrew::{self, brew_info_runner};
+use brew_changes_core::{record_timing, timed, timing, timing_start};
+use ui::app::{Item, Outcome, Upgrade};
+use ui::keys::Keymap;
+use ui::run::{detect_dark_background, detect_image_picker, run};
+use ui::theme::ThemeConfig;
 
 #[tokio::main]
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("brew-changes {}", brew_changes::VERSION);
+        println!("brew-changes {}", brew_changes_core::VERSION);
         return ExitCode::SUCCESS;
     }
     match run_app().await {

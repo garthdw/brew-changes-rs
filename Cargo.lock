@@ -199,18 +199,15 @@ name = "brew-changes"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.23.1",
+ "brew-changes-core",
  "crossterm",
  "dirs",
  "futures",
- "htmd",
  "image",
  "libc",
- "pretty_assertions",
  "pulldown-cmark",
  "ratatui",
  "ratatui-image",
- "reqwest",
  "serde",
  "serde_json",
  "syntect",
@@ -218,6 +215,23 @@ dependencies = [
  "tokio",
  "two-face",
  "unicode-width",
+ "wiremock",
+]
+
+[[package]]
+name = "brew-changes-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "futures",
+ "htmd",
+ "libc",
+ "pretty_assertions",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
  "url",
  "wiremock",
 ]
@@ -3299,6 +3313,18 @@ dependencies = [
  "getrandom 0.4.4",
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "validate-changelogs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "brew-changes-core",
+ "futures",
+ "reqwest",
+ "serde",
+ "tokio",
 ]
 
 [[package]]

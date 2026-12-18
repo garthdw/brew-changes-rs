@@ -1,0 +1,17 @@
+[package]
+name = "validate-changelogs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+brew-changes-core.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+tokio.workspace = true
+
+[features]
+timing = ["brew-changes-core/timing"]
