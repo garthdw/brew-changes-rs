@@ -67,7 +67,7 @@ impl Client {
     fn with_github(github: github::GitHubApi) -> Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
-            .user_agent("brew-changes")
+            .user_agent(format!("brew-changes/{}", crate::VERSION))
             .build()
             .context("building HTTP client")?;
         Ok(Self {
@@ -543,6 +543,24 @@ mod tests {
             .await
             .unwrap_err();
         assert!(format!("{error:#}").ends_with("status 429"), "{error:#}");
+    }
+
+    #[tokio::test]
+    async fn user_agent_includes_version() {
+        let server = MockServer::start().await;
+        Mock::given(path("/ping"))
+            .and(wiremock::matchers::header(
+                "user-agent",
+                format!("brew-changes/{}", crate::VERSION).as_str(),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+            .mount(&server)
+            .await;
+        let (body, _) = Client::for_test(&server.uri())
+            .fetch_raw(&format!("{}/ping", server.uri()))
+            .await
+            .unwrap();
+        assert_eq!(body, "ok");
     }
 
     #[test]
