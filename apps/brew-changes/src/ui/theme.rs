@@ -261,6 +261,7 @@ impl Theme {
             .unwrap_or_else(|| Self::from_palette("base16-ocean.dark", &OCEAN_DARK))
     }
 
+    #[cfg(test)]
     pub fn default_light() -> Self {
         Self::from_palette(DEFAULT_LIGHT, &INSPIRED_GITHUB)
     }

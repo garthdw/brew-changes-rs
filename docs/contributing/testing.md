@@ -13,7 +13,7 @@ weight: 10
 
 - **Unit tests** beside the code. The interface's are in `ui::app`, which tests behaviour by sending messages to `update`, with no terminal.
 - **Fetching tests**, which point `Client` at a [wiremock](https://crates.io/crates/wiremock) server in place of GitHub.
-- **End-to-end tests** in `tests/e2e.rs`. They run the real binary in a detached tmux session, with a fake `brew` on `PATH` and `BREW_CHANGES_GITHUB_API` pointing at a wiremock server.
+- **End-to-end tests** in `apps/brew-changes/tests/e2e.rs`. They run the real binary in a detached tmux session, with a fake `brew` on `PATH` and `BREW_CHANGES_GITHUB_API` pointing at a wiremock server.
 
 ## Try the interface
 
@@ -45,8 +45,8 @@ Run it on `main` and on your branch, and compare the two.
 To find slow steps, build with the `timing` feature and name a log file:
 
 ```sh
-cargo build --release --features timing
+cargo build --release --bin brew-changes --features timing
 BREW_CHANGES_TIMING=timing.log target/release/brew-changes
 ```
 
-For a profile, run `cargo flamegraph --profile profiling`, which builds a release binary with symbols.
+For a profile, run `cargo flamegraph --profile profiling --bin brew-changes`, which builds a release binary with symbols.

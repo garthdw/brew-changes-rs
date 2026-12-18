@@ -11,7 +11,7 @@ use super::keys::{Action, Keymap};
 use super::markdown::{ImageSlot, Link};
 use super::theme::Theme;
 use super::{markdown, view};
-use crate::forges::{Changelog, Commits, Releases, Source, Stage};
+use brew_changes_core::forges::{Changelog, Commits, Releases, Source, Stage};
 
 const HEADER_LINES: u16 = 2;
 pub(super) const FOOTER_LINES: u16 = 2;
@@ -763,8 +763,8 @@ pub fn changelog_body(item: &Item, changelog: &Changelog) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forges::{Commit, Commits, GitHub, GitLab, Release};
     use crate::ui::theme::ThemeConfig;
+    use brew_changes_core::forges::{Commit, Commits, GitHub, GitLab, Release};
 
     fn items(n: usize) -> Vec<Item> {
         (0..n)

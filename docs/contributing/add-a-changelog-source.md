@@ -7,7 +7,7 @@ weight: 20
 
 # Add a changelog source
 
-When brew-changes can't find a package's changelog, or shows the wrong part, add an entry for it to [`src/changelog_config.json`](https://github.com/garthdw/brew-changes-rs/blob/main/src/changelog_config.json). The `_comment` at the top of the file describes every field in full.
+When brew-changes can't find a package's changelog, or shows the wrong part, add an entry for it to [`crates/brew-changes-core/src/changelog_config.json`](https://github.com/garthdw/brew-changes-rs/blob/main/crates/brew-changes-core/src/changelog_config.json). The `_comment` at the top of the file describes every field in full.
 
 1. Find out why it fails:
 

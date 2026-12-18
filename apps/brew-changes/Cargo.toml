@@ -1,0 +1,32 @@
+[package]
+name = "brew-changes"
+version.workspace = true
+edition.workspace = true
+description = "Interactive changelog viewer for outdated Homebrew packages"
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+brew-changes-core.workspace = true
+crossterm.workspace = true
+dirs.workspace = true
+futures.workspace = true
+image.workspace = true
+pulldown-cmark.workspace = true
+ratatui.workspace = true
+ratatui-image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syntect.workspace = true
+terminal-colorsaurus.workspace = true
+tokio.workspace = true
+two-face.workspace = true
+unicode-width.workspace = true
+
+[features]
+timing = ["brew-changes-core/timing"]
+
+[dev-dependencies]
+libc.workspace = true
+wiremock.workspace = true

@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use brew_changes::forges::{Changelog, Client, Releases, resolve_source};
-use brew_changes::homebrew::{self, Info, Package, brew_info_runner};
+use brew_changes_core::forges::{Changelog, Client, Releases, resolve_source};
+use brew_changes_core::homebrew::{self, Info, Package, brew_info_runner};
 use futures::StreamExt;
 use serde::Deserialize;
 
@@ -81,7 +81,7 @@ async fn main() -> Result<()> {
     if let Some(error) = info_error {
         eprintln!("warning: {error:#}");
     }
-    brew_changes::timing::init()?;
+    brew_changes_core::timing::init()?;
     let client = Client::new()?;
     let checks = packages
         .into_iter()

@@ -7,7 +7,7 @@ weight: 130
 
 # Contributing
 
-To build brew-changes, install Rust with [rustup](https://rustup.rs), then run it from the checkout with `cargo run`. Start with [Architecture](../architecture.md) to see how the parts fit together.
+To build brew-changes, install Rust with [rustup](https://rustup.rs), then run it from the checkout with `cargo run --bin brew-changes`. Start with [Architecture](../architecture.md) to see how the parts fit together.
 
 Before you send a change, run the checks that CI runs:
 

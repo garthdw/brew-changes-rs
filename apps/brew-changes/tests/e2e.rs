@@ -49,7 +49,7 @@ fn brew_shim(test: &str, outdated: Value) -> Result<PathBuf> {
             .to_string(),
     )?;
     let shim = dir.join("bin/brew");
-    fs::write(&shim, include_str!("../scripts/fake-brew"))?;
+    fs::write(&shim, include_str!("../../../scripts/fake-brew"))?;
     fs::set_permissions(&shim, fs::Permissions::from_mode(0o755))?;
     Ok(dir)
 }

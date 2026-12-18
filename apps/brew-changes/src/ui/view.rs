@@ -16,7 +16,7 @@ use super::app::{App, FOOTER_LINES, Item, Popup, Upgrade};
 use super::keys::{self, Action};
 use super::markdown::{self, ImageSlot, Link};
 use super::theme::Theme;
-use crate::forges::Stage;
+use brew_changes_core::forges::Stage;
 
 /// A popup's borders and padding, in lines.
 pub const POPUP_CHROME: u16 = 4;
@@ -498,7 +498,7 @@ fn help_lines(app: &App) -> Vec<Line<'static>> {
     let mut lines = vec![
         Line::from(vec![
             Span::styled("brew-changes", theme.header),
-            Span::styled(format!(" {}", crate::VERSION), theme.muted),
+            Span::styled(format!(" {}", brew_changes_core::VERSION), theme.muted),
         ]),
         Line::styled(
             "Interactive changelog viewer for outdated Homebrew packages",
@@ -614,10 +614,10 @@ fn draw_popup(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forges::{GitHub, Source};
     use crate::ui::app::Message;
     use crate::ui::keys::Keymap;
     use crate::ui::theme::ThemeConfig;
+    use brew_changes_core::forges::{GitHub, Source};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::style::{Color, Modifier};

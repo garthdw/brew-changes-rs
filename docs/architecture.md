@@ -7,7 +7,7 @@ weight: 120
 
 # Architecture
 
-brew-changes asks Homebrew what's outdated, shows the list at once, and fetches a changelog only when you expand a package. A library crate holds everything; the `brew-changes` binary and the `validate-changelogs` tool are thin layers over it.
+brew-changes asks Homebrew what's outdated, shows the list at once, and fetches a changelog only when you expand a package. The workspace splits into `crates/brew-changes-core` (with no UI dependencies), `apps/brew-changes` (the TUI binary), and `apps/validate-changelogs` (the validation tool).
 
 ```mermaid
 flowchart LR

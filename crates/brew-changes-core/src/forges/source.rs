@@ -27,7 +27,6 @@ pub struct Source {
 }
 
 impl Source {
-    #[cfg(test)]
     pub fn with_forge(forge: impl Forge + 'static) -> Self {
         Self {
             forge: Some(Arc::new(forge)),
