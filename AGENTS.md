@@ -26,6 +26,16 @@
   });
   ```
 
+# Project workflow
+
+- Decisions and follow-ups are recorded on GitHub issues, not in agent memory. Before starting work on an issue, read its comments: decisions recorded there are settled.
+- How-tos and conventions belong in this file or a skill, never only in an agent's memory.
+- Never rewrite pushed history: no force push, no amending a pushed commit. Restack by merging the base in.
+- Every issue gets one type label (`feature`, `bug`, `perf`, `chore`, `docs`, `exploration`, `tracker`); `needs-decision` and `parked` mark status.
+- A milestone is a deliverable: something that ships, with a description that says when it's done. It closes when it ships, and its "decisions and order" tracker issue drives it (the `milestone` skill). Ongoing concerns, such as performance, are labels, not milestones.
+- Add dependencies with `cargo add` at their latest version.
+- How-tos live as skills in `.claude/skills`: `release`, `milestone`, `bump-deps`. Read the one that fits before starting.
+
 # Project
 
 `brew-changes` (`brew changes`) is a ratatui TUI that shows the changelog section between the installed and current versions of every outdated Homebrew formula/cask, then upgrades all or one of them. It is a rewrite of the Go version in `../brew-changes`.
