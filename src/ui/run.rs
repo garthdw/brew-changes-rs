@@ -5,10 +5,13 @@ use anyhow::{Context, Result};
 use crossterm::event::{Event, EventStream, KeyEventKind};
 use futures::StreamExt;
 use ratatui::DefaultTerminal;
+use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::MissedTickBehavior;
 
-use super::app::{App, Effect, Item, Message, Outcome, changelog_body};
+use super::app::{
+    App, Effect, Item, MAX_IMAGE_BYTES, Message, Outcome, changelog_body, encode_image,
+};
 use super::keys::{Keymap, key_name};
 use super::theme::Theme;
 use super::view;
@@ -22,15 +25,24 @@ pub fn detect_dark_background() -> bool {
         .map_or(true, |mode| mode == terminal_colorsaurus::ThemeMode::Dark)
 }
 
+/// Must run before the UI starts reading stdin, or the two race. Returns
+/// `None` when the terminal has no native graphics protocol (Kitty, iTerm2,
+/// or Sixel), so images fall back to clickable links.
+pub fn detect_image_picker() -> Option<Picker> {
+    let picker = Picker::from_query_stdio().ok()?;
+    (picker.protocol_type() != ProtocolType::Halfblocks).then_some(picker)
+}
+
 pub async fn run(
     items: Vec<Item>,
     keymap: Keymap,
     themes: Vec<(String, Theme)>,
     active: usize,
     client: Client,
+    image_picker: Option<Picker>,
     notice: Option<String>,
 ) -> Result<(Outcome, Vec<Item>)> {
-    let mut app = App::new(items, keymap, themes, active);
+    let mut app = App::new(items, keymap, themes, active).with_image_picker(image_picker);
     app.notice = notice;
     let mut terminal = ratatui::try_init().context("initialising the terminal")?;
     let result = event_loop(&mut terminal, app, client).await;
@@ -109,6 +121,28 @@ fn spawn_effect(effect: Effect, app: &App, client: &Client, sender: &UnboundedSe
                             filename: changelog.into_filename(),
                         },
                     );
+                }
+            });
+        }
+        Effect::FetchImage { url, max_width } => {
+            let Some(picker) = app.image_picker.clone() else {
+                return;
+            };
+            tokio::spawn({
+                let client = client.clone();
+                let sender = sender.clone();
+                async move {
+                    let image = match client.fetch_bytes(&url, MAX_IMAGE_BYTES).await {
+                        Ok(bytes) => tokio::task::spawn_blocking(move || {
+                            let decoded = image::load_from_memory(&bytes).ok()?;
+                            encode_image(&picker, decoded, max_width)
+                        })
+                        .await
+                        .ok()
+                        .flatten(),
+                        Err(_) => None,
+                    };
+                    send(&sender, Message::ImageLoaded { url, image });
                 }
             });
         }

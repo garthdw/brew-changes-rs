@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::{LazyLock, Mutex};
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use ratatui::layout::Size;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use syntect::highlighting::{FontStyle, HighlightIterator, HighlightState, Highlighter};
@@ -21,11 +22,32 @@ pub struct Link {
     pub url: String,
 }
 
+/// An image's reserved rectangle inside rendered markdown lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageSlot {
+    pub line: usize,
+    pub column: usize,
+    pub size: Size,
+    pub url: String,
+}
+
+pub struct Rendered {
+    pub lines: Vec<Line<'static>>,
+    pub links: Vec<Link>,
+    pub images: Vec<ImageSlot>,
+    pub image_urls: Vec<String>,
+}
+
 /// A span and the index of the URL it links to, if any.
 type Piece = (Span<'static>, Option<usize>);
 
-pub fn render(markdown: &str, width: usize, theme: &Theme) -> (Vec<Line<'static>>, Vec<Link>) {
-    let mut renderer = Renderer::new(width.max(10), *theme);
+pub fn render(
+    markdown: &str,
+    width: usize,
+    theme: &Theme,
+    image_sizes: &HashMap<String, Size>,
+) -> Rendered {
+    let mut renderer = Renderer::new(width.max(10), *theme, image_sizes);
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     for event in Parser::new_ext(markdown, options) {
@@ -35,7 +57,12 @@ pub fn render(markdown: &str, width: usize, theme: &Theme) -> (Vec<Line<'static>
     while renderer.lines.last().is_some_and(|line| line.width() == 0) {
         renderer.lines.pop();
     }
-    (renderer.lines, renderer.links)
+    Rendered {
+        lines: renderer.lines,
+        links: renderer.links,
+        images: renderer.images,
+        image_urls: renderer.image_urls,
+    }
 }
 
 enum Container {
@@ -51,9 +78,17 @@ struct Table {
     header_rows: usize,
 }
 
-struct Renderer {
+enum ImageProgress {
+    /// Emitted as a block slot; alt text between Start/End is suppressed.
+    Rendered,
+    /// Collects alt text to emit `[image: <alt>]` (or `[image]`) on `TagEnd::Image`.
+    Fallback { url: Option<String>, alt: String },
+}
+
+struct Renderer<'a> {
     width: usize,
     theme: Theme,
+    image_sizes: &'a HashMap<String, Size>,
     lines: Vec<Line<'static>>,
     spans: Vec<Piece>,
     styles: Vec<Style>,
@@ -65,16 +100,20 @@ struct Renderer {
     /// The `urls` index of the link being rendered.
     link: Option<usize>,
     links: Vec<Link>,
+    images: Vec<ImageSlot>,
+    image_urls: Vec<String>,
+    image: Option<ImageProgress>,
     code_block: Option<String>,
     code_language: Option<String>,
     table: Option<Table>,
 }
 
-impl Renderer {
-    fn new(width: usize, theme: Theme) -> Self {
+impl<'a> Renderer<'a> {
+    fn new(width: usize, theme: Theme, image_sizes: &'a HashMap<String, Size>) -> Self {
         Self {
             width,
             theme,
+            image_sizes,
             lines: vec![],
             spans: vec![],
             styles: vec![],
@@ -84,6 +123,9 @@ impl Renderer {
             urls: vec![],
             link: None,
             links: vec![],
+            images: vec![],
+            image_urls: vec![],
+            image: None,
             code_block: None,
             code_language: None,
             table: None,
@@ -97,6 +139,14 @@ impl Renderer {
     }
 
     fn push_text(&mut self, text: &str) {
+        match &mut self.image {
+            Some(ImageProgress::Rendered) => return,
+            Some(ImageProgress::Fallback { alt, .. }) => {
+                alt.push_str(text);
+                return;
+            }
+            None => {}
+        }
         if let Some(code) = &mut self.code_block {
             code.push_str(text);
         } else if let Some(cell) = self
@@ -141,7 +191,7 @@ impl Renderer {
             Event::End(tag) => self.end(tag),
             Event::Text(text) => self.push_text(&text),
             Event::Code(code) => {
-                if self.table.is_some() {
+                if self.image.is_some() || self.table.is_some() {
                     self.push_text(&code);
                 } else {
                     let style = self.style().patch(self.theme.code);
@@ -151,11 +201,20 @@ impl Renderer {
             }
             Event::SoftBreak => self.push_text(" "),
             Event::HardBreak => self.line_break(),
-            // Release notes often use <br> for line breaks; other HTML is dropped.
-            Event::InlineHtml(html)
-                if html.trim_start().to_ascii_lowercase().starts_with("<br") =>
-            {
-                self.line_break();
+            // Release notes often use <br> for line breaks and <img> for screenshots.
+            Event::InlineHtml(html) => {
+                if html.trim_start().to_ascii_lowercase().starts_with("<br") {
+                    self.line_break();
+                } else if let Some((src, alt)) = parse_html_img(&html) {
+                    self.emit_standalone_image(&src, &alt, false);
+                }
+            }
+            Event::Html(html) => {
+                for line in html.lines() {
+                    if let Some((src, alt)) = parse_html_img(line) {
+                        self.emit_standalone_image(&src, &alt, true);
+                    }
+                }
             }
             Event::Rule => {
                 self.start_block();
@@ -244,9 +303,18 @@ impl Renderer {
                     self.link = Some(self.urls.len() - 1);
                 }
             }
-            Tag::Image { .. } => {
-                self.styles.push(self.theme.muted);
-                self.push_text("[image: ");
+            Tag::Image { dest_url, .. } => {
+                let url = sanitize_url(&dest_url);
+                if let Some(url) = url.as_deref()
+                    && self.try_emit_image_slot(url)
+                {
+                    self.image = Some(ImageProgress::Rendered);
+                } else {
+                    self.image = Some(ImageProgress::Fallback {
+                        url,
+                        alt: String::new(),
+                    });
+                }
             }
             _ => {}
         }
@@ -286,8 +354,9 @@ impl Renderer {
                 self.link = None;
             }
             TagEnd::Image => {
-                self.push_text("]");
-                self.styles.pop();
+                if let Some(ImageProgress::Fallback { url, alt }) = self.image.take() {
+                    self.emit_image_fallback(url.as_deref(), &alt);
+                }
             }
             _ => {}
         }
@@ -297,6 +366,85 @@ impl Renderer {
         self.containers
             .iter()
             .any(|container| matches!(container, Container::Item(_)))
+    }
+
+    fn record_image_url(&mut self, url: &str) {
+        if (url.starts_with("http://") || url.starts_with("https://"))
+            && !self.image_urls.iter().any(|existing| existing == url)
+        {
+            self.image_urls.push(url.to_string());
+        }
+    }
+
+    /// Reserves blank lines for a decoded image when it fits the remaining width.
+    fn try_emit_image_slot(&mut self, url: &str) -> bool {
+        self.record_image_url(url);
+        if self.table.is_some() {
+            return false;
+        }
+        let Some(&size) = self.image_sizes.get(url) else {
+            return false;
+        };
+        let available = self.width.saturating_sub(self.prefix_width());
+        if size.width == 0 || size.height == 0 || usize::from(size.width) > available {
+            return false;
+        }
+        self.flush();
+        let line = self.lines.len();
+        let column = self.prefix_width();
+        let blank = " ".repeat(usize::from(size.width));
+        for _ in 0..size.height {
+            let mut spans = self.first_prefix();
+            spans.push(Span::raw(blank.clone()));
+            self.lines.push(Line::from(spans));
+        }
+        self.images.push(ImageSlot {
+            line,
+            column,
+            size,
+            url: url.to_string(),
+        });
+        true
+    }
+
+    fn emit_image_fallback(&mut self, url: Option<&str>, alt: &str) {
+        let label = if alt.trim().is_empty() {
+            "[image]".to_string()
+        } else {
+            format!("[image: {}]", alt.trim())
+        };
+        let mut style = self.theme.muted;
+        let previous_link = self.link;
+        if self.link.is_none()
+            && let Some(url) = url
+        {
+            self.urls.push(url.to_string());
+            self.link = Some(self.urls.len() - 1);
+            style = style.add_modifier(Modifier::UNDERLINED);
+        }
+        self.styles.push(style);
+        self.push_text(&label);
+        self.styles.pop();
+        self.link = previous_link;
+    }
+
+    fn emit_standalone_image(&mut self, raw_url: &str, alt: &str, is_block: bool) {
+        let url = sanitize_url(raw_url);
+        if is_block {
+            self.start_block();
+        }
+        if let Some(url) = url.as_deref()
+            && self.try_emit_image_slot(url)
+        {
+            if is_block {
+                self.need_gap = true;
+            }
+            return;
+        }
+        self.emit_image_fallback(url.as_deref(), alt);
+        if is_block {
+            self.end_block();
+        }
     }
 
     fn heading(&mut self, level: HeadingLevel) {
@@ -711,15 +859,100 @@ pub(super) fn pad(text: &str, width: usize) -> String {
     format!("{text}{}", " ".repeat(width.saturating_sub(text.width())))
 }
 
+/// Drops relative/anchor targets and control characters that would break OSC 8.
+fn sanitize_url(raw: &str) -> Option<String> {
+    if !raw.contains("://") {
+        return None;
+    }
+    Some(
+        raw.chars()
+            .filter(|character| !character.is_control())
+            .collect(),
+    )
+}
+
+/// Extracts `(src, alt)` from an HTML `<img ...>` tag when `src` is present.
+fn parse_html_img(html: &str) -> Option<(String, String)> {
+    let trimmed = html.trim();
+    if !trimmed
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("<img"))
+    {
+        return None;
+    }
+    if !trimmed
+        .as_bytes()
+        .get(4)
+        .is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'/' || *byte == b'>')
+    {
+        return None;
+    }
+    let src = html_attr(trimmed, "src")?;
+    let alt = html_attr(trimmed, "alt").unwrap_or_default();
+    Some((src, alt))
+}
+
+fn html_attr(tag: &str, name: &str) -> Option<String> {
+    let bytes = tag.as_bytes();
+    let name_bytes = name.as_bytes();
+    let mut index = 4;
+    while index < bytes.len() {
+        while index < bytes.len() && !bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index + name_bytes.len() > bytes.len() {
+            return None;
+        }
+        let matches_name = bytes[index..index + name_bytes.len()].eq_ignore_ascii_case(name_bytes);
+        let after_name = index + name_bytes.len();
+        if !matches_name {
+            continue;
+        }
+        let mut cursor = after_name;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b'=') {
+            index = cursor;
+            continue;
+        }
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        let quote = bytes.get(cursor).copied();
+        if matches!(quote, Some(b'"' | b'\'')) {
+            let start = cursor + 1;
+            let end = tag[start..].find(quote? as char)?;
+            return Some(tag[start..start + end].to_string());
+        }
+        let start = cursor;
+        let end = tag[start..]
+            .find(|character: char| {
+                character.is_ascii_whitespace() || character == '>' || character == '/'
+            })
+            .unwrap_or(tag.len() - start);
+        return Some(tag[start..start + end].to_string());
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ratatui::style::Color;
     use syntect::easy::HighlightLines;
 
+    fn render_plain(md: &str, width: usize, theme: &Theme) -> Rendered {
+        render(md, width, theme, &HashMap::new())
+    }
+
     fn text(md: &str, width: usize) -> Vec<String> {
-        render(md, width, &Theme::default_dark())
-            .0
+        render_plain(md, width, &Theme::default_dark())
+            .lines
             .iter()
             .map(|line| line.to_string())
             .collect()
@@ -735,7 +968,7 @@ mod tests {
 
     #[test]
     fn wraps_words_and_preserves_styles() {
-        let (lines, _) = render("aaa **bbb** ccc ddd", 8, &Theme::default_dark());
+        let lines = render_plain("aaa **bbb** ccc ddd", 8, &Theme::default_dark()).lines;
         let rendered: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
         assert_eq!(rendered, ["aaa bbb", "ccc ddd"]);
         let bold = lines[0]
@@ -786,7 +1019,7 @@ mod tests {
 
     #[test]
     fn known_language_is_highlighted() {
-        let (lines, _) = render("```rust\nfn main() {}\n```", 40, &Theme::default_dark());
+        let lines = render_plain("```rust\nfn main() {}\n```", 40, &Theme::default_dark()).lines;
         assert_eq!(
             lines
                 .iter()
@@ -908,7 +1141,7 @@ mod tests {
     #[test]
     fn unknown_or_missing_language_stays_plain() {
         for markdown in ["```nosuchlang\nx = 1\n```", "```\nx = 1\n```", "    x = 1"] {
-            let (lines, _) = render(markdown, 40, &Theme::default_dark());
+            let lines = render_plain(markdown, 40, &Theme::default_dark()).lines;
             assert_eq!(lines[0].to_string(), "  x = 1", "{markdown:?}");
             assert_eq!(
                 lines[0].spans[1].style,
@@ -920,11 +1153,12 @@ mod tests {
 
     #[test]
     fn highlighted_lines_wrap_and_keep_styles() {
-        let (lines, _) = render(
+        let lines = render_plain(
             "```sh\necho aaaaaaaaaaaaaaaa\n```",
             14,
             &Theme::default_light(),
-        );
+        )
+        .lines;
         let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
         assert_eq!(text, ["  echo aaaaaaa", "  aaaaaaaaa"]);
         assert!(
@@ -946,11 +1180,12 @@ mod tests {
 
     #[test]
     fn links_are_tracked_without_url_text() {
-        let (lines, links) = render(
+        let rendered = render_plain(
             "[docs](https://d.io) and [#12](https://gh/pull/12)",
             80,
             &Theme::default_dark(),
         );
+        let (lines, links) = (rendered.lines, rendered.links);
         assert_eq!(lines[0].to_string(), "docs and #12");
         assert_eq!(
             links,
@@ -963,7 +1198,8 @@ mod tests {
 
     #[test]
     fn links_split_across_wrapped_lines_and_prefixes() {
-        let (lines, links) = render("- aaa [bb cc](https://x.io) dd", 8, &Theme::default_dark());
+        let rendered = render_plain("- aaa [bb cc](https://x.io) dd", 8, &Theme::default_dark());
+        let (lines, links) = (rendered.lines, rendered.links);
         let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
         assert_eq!(text, ["• aaa bb", "  cc dd"]);
         assert_eq!(
@@ -975,17 +1211,17 @@ mod tests {
     #[test]
     fn relative_links_and_control_characters_are_not_linked() {
         assert_eq!(
-            render("[x](docs/x.md) [y](#y)", 80, &Theme::default_dark()).1,
+            render_plain("[x](docs/x.md) [y](#y)", 80, &Theme::default_dark()).links,
             []
         );
         // An escape in the URL would otherwise end the OSC 8 sequence early.
         assert_eq!(
-            render(
+            render_plain(
                 "[z](<https://z.io/a\u{1b}\u{7}b>)",
                 80,
                 &Theme::default_dark()
             )
-            .1,
+            .links,
             [link(0, 0..1, "https://z.io/ab")]
         );
     }
@@ -1010,5 +1246,93 @@ mod tests {
             text("<!-- hidden -->\n\nshown<br>next", 40),
             ["shown", "next"]
         );
+    }
+
+    #[test]
+    fn images_fall_back_to_clickable_links_and_collect_urls() {
+        let rendered = render_plain(
+            "![hero](https://cdn.example/a.png)\n\n![](https://cdn.example/b.png)\n\n[![ci](https://cdn.example/badge.png)](https://ci.example)",
+            80,
+            &Theme::default_dark(),
+        );
+        let lines: Vec<String> = rendered.lines.iter().map(Line::to_string).collect();
+        assert_eq!(lines, ["[image: hero]", "", "[image]", "", "[image: ci]"]);
+        assert_eq!(
+            rendered.links,
+            [
+                link(0, 0..13, "https://cdn.example/a.png"),
+                link(2, 0..7, "https://cdn.example/b.png"),
+                link(4, 0..11, "https://ci.example"),
+            ]
+        );
+        assert_eq!(
+            rendered.image_urls,
+            [
+                "https://cdn.example/a.png",
+                "https://cdn.example/b.png",
+                "https://cdn.example/badge.png",
+            ]
+        );
+    }
+
+    #[test]
+    fn images_with_known_sizes_reserve_slots() {
+        let sizes = HashMap::from([("https://cdn.example/a.png".into(), Size::new(10, 3))]);
+        let rendered = render(
+            "Before\n\n![hero](https://cdn.example/a.png)\n\nAfter",
+            40,
+            &Theme::default_dark(),
+            &sizes,
+        );
+        let lines: Vec<String> = rendered.lines.iter().map(Line::to_string).collect();
+        assert_eq!(
+            lines,
+            [
+                "Before",
+                "",
+                "          ",
+                "          ",
+                "          ",
+                "",
+                "After"
+            ]
+        );
+        assert_eq!(
+            rendered.images,
+            [ImageSlot {
+                line: 2,
+                column: 0,
+                size: Size::new(10, 3),
+                url: "https://cdn.example/a.png".into(),
+            }]
+        );
+        assert!(rendered.links.is_empty());
+    }
+
+    #[test]
+    fn html_img_tags_are_handled_as_images() {
+        let sizes = HashMap::from([("https://gh/img.png".into(), Size::new(6, 2))]);
+        let rendered = render(
+            "Intro\n\n<img width=\"800\" alt=\"shot\" src=\"https://gh/img.png\" />\n\nOutro",
+            40,
+            &Theme::default_dark(),
+            &sizes,
+        );
+        assert_eq!(
+            rendered.images,
+            [ImageSlot {
+                line: 2,
+                column: 0,
+                size: Size::new(6, 2),
+                url: "https://gh/img.png".into(),
+            }]
+        );
+        let fallback = render_plain(
+            r#"See <img alt="demo" src='https://gh/other.png'> here."#,
+            60,
+            &Theme::default_dark(),
+        );
+        assert_eq!(fallback.lines[0].to_string(), "See [image: demo] here.");
+        assert_eq!(fallback.links, [link(0, 4..17, "https://gh/other.png")]);
     }
 }

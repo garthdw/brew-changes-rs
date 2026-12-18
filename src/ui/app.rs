@@ -1,9 +1,14 @@
 use std::collections::{HashMap, VecDeque};
 
+use image::DynamicImage;
+use ratatui::layout::Size;
 use ratatui::text::Line;
+use ratatui_image::picker::Picker;
+use ratatui_image::sliced::SlicedProtocol;
+use ratatui_image::{FilterType, Resize};
 
 use super::keys::{Action, Keymap};
-use super::markdown::Link;
+use super::markdown::{ImageSlot, Link};
 use super::theme::Theme;
 use super::{markdown, view};
 use crate::forges::{Changelog, Commits, Releases, Source, Stage};
@@ -11,6 +16,8 @@ use crate::forges::{Changelog, Commits, Releases, Source, Stage};
 const HEADER_LINES: u16 = 2;
 pub(super) const FOOTER_LINES: u16 = 2;
 const MAX_BODY_WIDTH: usize = 96;
+const MAX_IMAGE_HEIGHT: u16 = 20;
+pub(super) const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 // Frame margin, border and padding around a body.
 const FRAME_CHROME: usize = 6;
 const UPGRADE_ERROR_LINES: usize = 40;
@@ -60,6 +67,43 @@ pub enum Outcome {
     UpgradeAll,
 }
 
+pub struct LoadedImage {
+    pub image: DynamicImage,
+    pub max_width: u16,
+    pub protocol: SlicedProtocol,
+}
+
+impl std::fmt::Debug for LoadedImage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let size = self.protocol.size();
+        write!(formatter, "LoadedImage({}x{})", size.width, size.height)
+    }
+}
+
+pub(super) fn encode_image(
+    picker: &Picker,
+    image: DynamicImage,
+    max_width: u16,
+) -> Option<LoadedImage> {
+    let max_width = max_width.max(1);
+    let protocol = SlicedProtocol::new_with_resize(
+        picker,
+        image.clone(),
+        Size::new(max_width, MAX_IMAGE_HEIGHT),
+        Resize::Fit(Some(FilterType::Triangle)),
+    )
+    .ok()?;
+    let size = protocol.size();
+    if size.width == 0 || size.height == 0 {
+        return None;
+    }
+    Some(LoadedImage {
+        image,
+        max_width,
+        protocol,
+    })
+}
+
 #[derive(Debug)]
 pub enum Message {
     Key(String),
@@ -76,6 +120,10 @@ pub enum Message {
         body: String,
         filename: Option<String>,
     },
+    ImageLoaded {
+        url: String,
+        image: Option<LoadedImage>,
+    },
     UpgradeDone {
         index: usize,
         error: Option<String>,
@@ -88,6 +136,7 @@ pub enum Message {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
     Fetch(usize),
+    FetchImage { url: String, max_width: u16 },
     Upgrade(usize),
     Open(String),
 }
@@ -120,6 +169,15 @@ pub struct App {
     pub upgrade_all_after: bool,
     /// Collapsed bodies stay cached so re-expanding doesn't re-render.
     body_cache: HashMap<usize, Body>,
+    /// Native graphics protocol picker when the terminal supports inline images.
+    pub image_picker: Option<Picker>,
+    images: HashMap<String, ImageState>,
+}
+
+enum ImageState {
+    Loading,
+    Ready(LoadedImage),
+    Failed,
 }
 
 #[derive(Debug, PartialEq)]
@@ -142,6 +200,8 @@ struct Body {
     wrap: usize,
     framed: Vec<Line<'static>>,
     links: Vec<Link>,
+    images: Vec<ImageSlot>,
+    image_urls: Vec<String>,
 }
 
 impl App {
@@ -172,7 +232,14 @@ impl App {
             upgrade_queue: VecDeque::new(),
             upgrade_all_after: false,
             body_cache: HashMap::new(),
+            image_picker: None,
+            images: HashMap::new(),
         }
+    }
+
+    pub fn with_image_picker(mut self, picker: Option<Picker>) -> Self {
+        self.image_picker = picker;
+        self
     }
 
     pub fn busy(&self) -> bool {
@@ -216,7 +283,17 @@ impl App {
                     item.loading_stage = None;
                     self.body_cache.remove(&index);
                     self.refresh();
+                    return self.pending_image_effects();
                 }
+            }
+            Message::ImageLoaded { url, image } => {
+                self.images.insert(
+                    url.clone(),
+                    image.map_or(ImageState::Failed, ImageState::Ready),
+                );
+                self.body_cache
+                    .retain(|_, body| !body.image_urls.iter().any(|existing| existing == &url));
+                self.refresh();
             }
             Message::UpgradeDone { index, error } => {
                 if let Some(item) = self.items.get_mut(index) {
@@ -389,6 +466,7 @@ impl App {
                 if fetch {
                     return vec![Effect::Fetch(cursor)];
                 }
+                return self.pending_image_effects();
             }
             Action::OpenHomepage => {
                 return Some(item.homepage.clone())
@@ -452,10 +530,59 @@ impl App {
         self.offset = self.offset.min(self.max_offset());
     }
 
-    pub fn refresh(&mut self) {
-        let wrap = (self.width as usize)
+    fn body_wrap(&self) -> usize {
+        (self.width as usize)
             .saturating_sub(FRAME_CHROME)
-            .min(MAX_BODY_WIDTH);
+            .min(MAX_BODY_WIDTH)
+    }
+
+    fn pending_image_effects(&mut self) -> Vec<Effect> {
+        if self.image_picker.is_none() {
+            return vec![];
+        }
+        let max_width = u16::try_from(self.body_wrap()).unwrap_or(u16::MAX).max(1);
+        let mut effects = vec![];
+        for (index, item) in self.items.iter().enumerate() {
+            if !item.expanded {
+                continue;
+            }
+            let Some(body) = self.body_cache.get(&index) else {
+                continue;
+            };
+            for url in &body.image_urls {
+                if !self.images.contains_key(url) {
+                    self.images.insert(url.clone(), ImageState::Loading);
+                    effects.push(Effect::FetchImage {
+                        url: url.clone(),
+                        max_width,
+                    });
+                }
+            }
+        }
+        effects
+    }
+
+    pub fn refresh(&mut self) {
+        let wrap = self.body_wrap();
+        let max_width = u16::try_from(wrap).unwrap_or(u16::MAX).max(1);
+        if let Some(picker) = &self.image_picker {
+            for state in self.images.values_mut() {
+                if let ImageState::Ready(loaded) = state
+                    && loaded.max_width != max_width
+                    && let Some(reencoded) = encode_image(picker, loaded.image.clone(), max_width)
+                {
+                    *loaded = reencoded;
+                }
+            }
+        }
+        let image_sizes: HashMap<String, Size> = self
+            .images
+            .iter()
+            .filter_map(|(url, state)| match state {
+                ImageState::Ready(loaded) => Some((url.clone(), loaded.protocol.size())),
+                ImageState::Loading | ImageState::Failed => None,
+            })
+            .collect();
         self.item_lines.clear();
         let mut line = 0;
         for (index, item) in self.items.iter().enumerate() {
@@ -472,9 +599,16 @@ impl App {
             // only in `Fetched`, which drops the entry.
             if body.framed.is_empty() || body.wrap != wrap || loading.is_some() {
                 let source = body_markdown(item);
-                let (lines, links) = markdown::render(&source, wrap, &self.theme);
-                (body.framed, body.links) =
-                    view::frame_body(lines, links, loading, self.spinner, &self.theme);
+                let rendered = markdown::render(&source, wrap, &self.theme, &image_sizes);
+                (body.framed, body.links, body.images) = view::frame_body(
+                    rendered.lines,
+                    rendered.links,
+                    rendered.images,
+                    loading,
+                    self.spinner,
+                    &self.theme,
+                );
+                body.image_urls = rendered.image_urls;
                 body.wrap = wrap;
             }
             line += body.framed.len();
@@ -489,6 +623,17 @@ impl App {
 
     pub fn body_links(&self, index: usize) -> &[Link] {
         self.body(index).map_or(&[], |body| &body.links)
+    }
+
+    pub fn body_images(&self, index: usize) -> &[ImageSlot] {
+        self.body(index).map_or(&[], |body| &body.images)
+    }
+
+    pub fn image_protocol(&self, url: &str) -> Option<&SlicedProtocol> {
+        match self.images.get(url) {
+            Some(ImageState::Ready(loaded)) => Some(&loaded.protocol),
+            _ => None,
+        }
     }
 
     fn body(&self, index: usize) -> Option<&Body> {
@@ -1401,5 +1546,76 @@ mod tests {
             changelog_body(&Item::default(), &changelog),
             "(from GitHub releases)\n\n### 7.1.2-35 (unknown date)\n\n_no release notes_\n\n"
         );
+    }
+
+    fn test_kitty_picker() -> Picker {
+        let mut picker = Picker::halfblocks();
+        picker.set_protocol_type(ratatui_image::picker::ProtocolType::Kitty);
+        picker
+    }
+
+    fn sample_image() -> DynamicImage {
+        DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            40,
+            40,
+            image::Rgba([255, 0, 0, 255]),
+        ))
+    }
+
+    #[test]
+    fn without_picker_images_stay_clickable_links() {
+        let mut app = ready(items(1));
+        app.items[0].expanded = true;
+        let effects = app.update(Message::Fetched {
+            index: 0,
+            body: "![shot](https://cdn.example/shot.png)".into(),
+            filename: None,
+        });
+        assert!(effects.is_empty());
+        assert!(app.body_images(0).is_empty());
+        assert_eq!(app.body_links(0).len(), 1);
+        assert_eq!(app.body_links(0)[0].url, "https://cdn.example/shot.png");
+    }
+
+    #[test]
+    fn with_picker_fetches_and_renders_image_slots() {
+        let picker = test_kitty_picker();
+        let mut app = ready(items(1)).with_image_picker(Some(picker.clone()));
+        app.items[0].expanded = true;
+        let effects = app.update(Message::Fetched {
+            index: 0,
+            body: "![a](https://cdn.example/a.png)\n\n![b](https://cdn.example/b.png)".into(),
+            filename: None,
+        });
+        assert_eq!(
+            effects,
+            [
+                Effect::FetchImage {
+                    url: "https://cdn.example/a.png".into(),
+                    max_width: 74,
+                },
+                Effect::FetchImage {
+                    url: "https://cdn.example/b.png".into(),
+                    max_width: 74,
+                },
+            ]
+        );
+        // Re-expanding does not re-queue in-flight images.
+        assert!(key(&mut app, "enter").is_empty());
+        assert!(key(&mut app, "enter").is_empty());
+
+        let loaded = encode_image(&picker, sample_image(), 74).unwrap();
+        app.update(Message::ImageLoaded {
+            url: "https://cdn.example/a.png".into(),
+            image: Some(loaded),
+        });
+        app.update(Message::ImageLoaded {
+            url: "https://cdn.example/b.png".into(),
+            image: None,
+        });
+        assert_eq!(app.body_images(0).len(), 1);
+        assert_eq!(app.body_images(0)[0].url, "https://cdn.example/a.png");
+        assert_eq!(app.body_links(0).len(), 1);
+        assert_eq!(app.body_links(0)[0].url, "https://cdn.example/b.png");
     }
 }
