@@ -14,7 +14,7 @@ brew-changes-core = { path = "crates/brew-changes-core" }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 dirs = "7.0.0"
 futures = "0.3.34"
-htmd = "0.7.0"
+htmd = "0.8.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 libc = "0.2.191"
 pretty_assertions = "1.4.1"
