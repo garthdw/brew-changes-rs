@@ -140,7 +140,9 @@ impl GitHub {
         struct Tag {
             name: String,
         }
-        let url = self.api_url(client, "releases?per_page=100");
+        // GitHub lists every asset of each release, so for a repo with hundreds
+        // per release (openai/codex) it times out building a page of 100.
+        let url = self.api_url(client, "releases?per_page=25");
         let mut walk = client
             .fetch_pages::<Vec<Release>>(url, |release| release, range)
             .await?;
