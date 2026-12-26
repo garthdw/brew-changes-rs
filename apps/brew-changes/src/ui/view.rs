@@ -73,7 +73,7 @@ pub static LICENCES: LazyLock<Vec<(Licence, String)>> = LazyLock::new(|| {
 
 const SPINNER: [&str; 8] = ["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"];
 
-const HELP_ROWS: [(&[Action], &str); 13] = [
+const HELP_ROWS: [(&[Action], &str); 12] = [
     (
         &[Action::MoveUp, Action::MoveDown],
         "move / scroll changelog",
@@ -83,10 +83,14 @@ const HELP_ROWS: [(&[Action], &str); 13] = [
         "jump prev/next package",
     ),
     (
-        &[Action::HalfPageUp, Action::HalfPageDown],
-        "half-page up/down",
+        &[
+            Action::HalfPageUp,
+            Action::HalfPageDown,
+            Action::PageUp,
+            Action::PageDown,
+        ],
+        "half/full-page scroll",
     ),
-    (&[Action::PageUp, Action::PageDown], "page up/down"),
     (&[Action::ToggleExpand], "expand/collapse"),
     (&[Action::OpenHomepage], "open homepage"),
     (&[Action::OpenGithub], "open repo"),
@@ -168,6 +172,17 @@ pub fn images_in(app: &App, range: Range<usize>) -> Vec<(SignedPosition, &Sliced
     visible
 }
 
+/// Returns the cursor package index when it is expanded, its header is
+/// scrolled above the viewport, and part of its body is still visible.
+pub fn sticky_header(app: &App) -> Option<usize> {
+    let item = app.items.get(app.cursor)?;
+    if !item.expanded {
+        return None;
+    }
+    let (start, end) = app.item_span(app.cursor)?;
+    (start < app.offset && end > app.offset).then_some(app.cursor)
+}
+
 /// Links and images move past the top border and the margin, border and padding.
 pub fn frame_body(
     mut content: Vec<Line<'static>>,
@@ -176,6 +191,7 @@ pub fn frame_body(
     loading: Option<&Stage>,
     tick: usize,
     theme: &Theme,
+    border: Style,
 ) -> (Vec<Line<'static>>, Vec<Link>, Vec<ImageSlot>) {
     let links = links
         .into_iter()
@@ -204,7 +220,7 @@ pub fn frame_body(
     if content.is_empty() {
         content.push(Line::styled("(empty)", theme.muted));
     }
-    (frame(content, theme), links, images)
+    (frame(content, border), links, images)
 }
 
 fn row(app: &App, index: usize, item: &Item) -> Line<'static> {
@@ -266,9 +282,8 @@ fn row(app: &App, index: usize, item: &Item) -> Line<'static> {
 }
 
 /// A rounded border with horizontal padding 1 and a left margin of 2.
-fn frame(content: Vec<Line<'static>>, theme: &Theme) -> Vec<Line<'static>> {
+fn frame(content: Vec<Line<'static>>, border: Style) -> Vec<Line<'static>> {
     let width = content.iter().map(Line::width).max().unwrap_or(0);
-    let border = theme.border;
     let edge = |left: &str, right: &str| {
         Line::from(vec![
             Span::raw("  "),
@@ -368,15 +383,29 @@ pub fn draw(frame: &mut Frame, app: &App) {
     );
     let range = app.offset..app.offset + app.height as usize;
     let visible = lines_in(app, range.clone());
+    let sticky = sticky_header(app);
     frame.render_widget(Paragraph::new(visible), body);
     // Link cells' forced widths and graphics protocols would bleed over popups.
     if app.popup.is_none() {
         for link in links_in(app, range.clone()) {
+            if sticky.is_some() && link.line == 0 {
+                continue;
+            }
             hyperlink(frame.buffer_mut(), body, &link);
         }
         for (position, protocol) in images_in(app, range) {
             frame.render_widget(SlicedImage::new(protocol, position), body);
         }
+    }
+    if let Some(index) = sticky
+        && let Some(item) = app.items.get(index)
+    {
+        let top = Rect {
+            height: 1.min(body.height),
+            ..body
+        };
+        frame.render_widget(Clear, top);
+        frame.render_widget(Paragraph::new(row(app, index, item)), top);
     }
     let footer_line = match &app.notice {
         Some(notice) => Line::styled(notice.clone(), app.theme.error),
@@ -514,9 +543,7 @@ fn help_lines(app: &App) -> Vec<Line<'static>> {
             "Interactive changelog viewer for outdated Homebrew packages",
             theme.muted,
         ),
-        Line::raw(""),
-        Line::raw("by Garth de Wet"),
-        Line::raw("made with Claude Code"),
+        Line::raw("by Garth de Wet · made with Claude Code"),
         Line::raw("https://github.com/garthdw/brew-changes-rs"),
         Line::raw("Syntaxes and themes from bat, via two-face"),
         Line::raw(""),
@@ -868,6 +895,67 @@ mod tests {
         assert!(rendered.contains("j/k/↑/↓"));
         assert!(rendered.contains("J/K/{/}"));
         assert!(rendered.contains("pick theme"));
+    }
+
+    #[test]
+    fn help_popup_fits_in_24_rows() {
+        let mut app = app(vec![item("alpha")], 80);
+        app.update(Message::Resize {
+            width: 80,
+            height: 24,
+        });
+        app.update(Message::Key("?".into()));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rendered = (0..24)
+            .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for expected in ["About", "pick theme", "help", "quit", "[l] licences"] {
+            assert!(
+                rendered.contains(expected),
+                "missing {expected}:\n{rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn sticky_header_pins_active_expanded_item_when_scrolled_past_top() {
+        let mut app = app(
+            vec![
+                Item {
+                    expanded: true,
+                    body: Some(
+                        (0..20)
+                            .map(|i| format!("line{i}"))
+                            .collect::<Vec<_>>()
+                            .join("\n\n"),
+                    ),
+                    ..item("alpha")
+                },
+                item("beta"),
+            ],
+            80,
+        );
+        app.update(Message::Resize {
+            width: 80,
+            height: 12,
+        });
+        assert_eq!(sticky_header(&app), None);
+
+        app.offset = 5;
+        assert_eq!(sticky_header(&app), Some(0));
+        let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let top_row: String = (0..80).map(|x| buffer[(x, 2)].symbol()).collect();
+        assert!(top_row.starts_with("> alpha (formula)"), "{top_row:?}");
+
+        // Collapsed item never shows a sticky header.
+        app.items[0].expanded = false;
+        app.refresh();
+        assert_eq!(sticky_header(&app), None);
     }
 
     #[test]

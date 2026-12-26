@@ -198,6 +198,7 @@ pub enum Popup {
 #[derive(Default)]
 struct Body {
     wrap: usize,
+    active: bool,
     framed: Vec<Line<'static>>,
     links: Vec<Link>,
     images: Vec<ImageSlot>,
@@ -509,7 +510,7 @@ impl App {
         (self.height as usize / 2).max(1)
     }
 
-    fn item_span(&self, index: usize) -> Option<(usize, usize)> {
+    pub fn item_span(&self, index: usize) -> Option<(usize, usize)> {
         let &start = self.item_lines.get(index)?;
         let end = self
             .item_lines
@@ -541,6 +542,7 @@ impl App {
         }
         if self.cursor + 1 < self.items.len() {
             self.cursor += 1;
+            self.refresh();
             self.scroll_to_cursor();
         }
     }
@@ -555,6 +557,7 @@ impl App {
         }
         if self.cursor > 0 {
             self.cursor -= 1;
+            self.refresh();
             // Land at the bottom of an expanded previous item instead of jumping to its header.
             if let Some((_, prev_end)) = self.item_span(self.cursor) {
                 self.scroll_to_line(prev_end.saturating_sub(1));
@@ -581,8 +584,11 @@ impl App {
             } else {
                 view_end.saturating_sub(1)
             };
-            if let Some(index) = self.item_at_line(anchor) {
+            if let Some(index) = self.item_at_line(anchor)
+                && index != self.cursor
+            {
                 self.cursor = index;
+                self.refresh();
             }
         }
     }
@@ -591,10 +597,14 @@ impl App {
         if self.items.is_empty() {
             return;
         }
-        self.cursor = self
+        let next = self
             .cursor
             .saturating_add_signed(delta)
             .min(self.items.len() - 1);
+        if next != self.cursor {
+            self.cursor = next;
+            self.refresh();
+        }
         self.scroll_to_cursor();
     }
 
@@ -686,9 +696,19 @@ impl App {
             // While loading the body is at most an upgrade failure, so
             // re-rendering it for each spinner frame is cheap. Loading ends
             // only in `Fetched`, which drops the entry.
-            if body.framed.is_empty() || body.wrap != wrap || loading.is_some() {
+            let active = index == self.cursor;
+            if body.framed.is_empty()
+                || body.wrap != wrap
+                || body.active != active
+                || loading.is_some()
+            {
                 let source = body_markdown(item);
                 let rendered = markdown::render(&source, wrap, &self.theme, &image_sizes);
+                let border = if active {
+                    self.theme.accent
+                } else {
+                    self.theme.border
+                };
                 (body.framed, body.links, body.images) = view::frame_body(
                     rendered.lines,
                     rendered.links,
@@ -696,9 +716,11 @@ impl App {
                     loading,
                     self.spinner,
                     &self.theme,
+                    border,
                 );
                 body.image_urls = rendered.image_urls;
                 body.wrap = wrap;
+                body.active = active;
             }
             line += body.framed.len();
         }
@@ -953,7 +975,7 @@ mod tests {
         item.expanded = true;
         let mut app = ready(vec![item]);
         let border = |app: &App| app.body_lines(0)[0].spans[1].style;
-        assert_eq!(border(&app), app.theme.border);
+        assert_eq!(border(&app), app.theme.accent);
         let light = app
             .themes
             .iter()
@@ -962,7 +984,26 @@ mod tests {
         for _ in 0..light.unwrap_or_default() {
             key(&mut app, "j");
         }
-        assert_eq!(border(&app), Theme::default_light().border);
+        assert_eq!(border(&app), Theme::default_light().accent);
+    }
+
+    #[test]
+    fn active_expanded_body_uses_accent_border_and_updates_on_cursor_move() {
+        let mut two = items(2);
+        two[0].expanded = true;
+        two[0].body = Some("first".into());
+        two[1].expanded = true;
+        two[1].body = Some("second".into());
+        let mut app = ready(two);
+        app.refresh();
+        let border = |app: &App, index| app.body_lines(index)[0].spans[1].style;
+        assert_eq!(border(&app, 0), app.theme.accent);
+        assert_eq!(border(&app, 1), app.theme.border);
+
+        key(&mut app, "J");
+        assert_eq!(app.cursor, 1);
+        assert_eq!(border(&app, 0), app.theme.border);
+        assert_eq!(border(&app, 1), app.theme.accent);
     }
 
     #[test]
