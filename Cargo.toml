@@ -36,9 +36,12 @@ wiremock = "0.6.5"
 lto = true
 codegen-units = 1
 strip = true
+trim-paths = "object"
 
 # For `cargo flamegraph --profile profiling`: release, but with symbols.
 [profile.profiling]
 inherits = "release"
 strip = false
 debug = true
+# Profilers find the source by the paths in the binary.
+trim-paths = "none"
