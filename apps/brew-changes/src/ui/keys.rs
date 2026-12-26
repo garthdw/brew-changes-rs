@@ -8,8 +8,12 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 pub enum Action {
     MoveUp,
     MoveDown,
-    MoveUpOrScrollUp,
-    MoveDownOrScrollDown,
+    PrevItem,
+    NextItem,
+    HalfPageUp,
+    HalfPageDown,
+    PageUp,
+    PageDown,
     ToggleExpand,
     OpenHomepage,
     OpenGithub,
@@ -21,13 +25,19 @@ pub enum Action {
     Quit,
 }
 
-const DEFAULTS: [(&str, Action); 16] = [
+const DEFAULTS: [(&str, Action); 22] = [
     ("up", Action::MoveUp),
-    ("K", Action::MoveUp),
+    ("k", Action::MoveUp),
     ("down", Action::MoveDown),
-    ("J", Action::MoveDown),
-    ("k", Action::MoveUpOrScrollUp),
-    ("j", Action::MoveDownOrScrollDown),
+    ("j", Action::MoveDown),
+    ("K", Action::PrevItem),
+    ("{", Action::PrevItem),
+    ("J", Action::NextItem),
+    ("}", Action::NextItem),
+    ("ctrl+u", Action::HalfPageUp),
+    ("ctrl+d", Action::HalfPageDown),
+    ("pgup", Action::PageUp),
+    ("pgdown", Action::PageDown),
     ("enter", Action::ToggleExpand),
     ("o", Action::OpenHomepage),
     ("g", Action::OpenGithub),
@@ -227,7 +237,18 @@ mod tests {
         assert_eq!(keymap.lookup("x"), Some(Action::Quit));
         assert_eq!(keymap.lookup("q"), None);
         assert_eq!(keymap.lookup("ctrl+c"), Some(Action::Quit));
-        assert_eq!(keymap.lookup("j"), Some(Action::MoveDownOrScrollDown));
+        assert_eq!(keymap.lookup("j"), Some(Action::MoveDown));
+        assert_eq!(keymap.lookup("down"), Some(Action::MoveDown));
+        assert_eq!(keymap.lookup("k"), Some(Action::MoveUp));
+        assert_eq!(keymap.lookup("up"), Some(Action::MoveUp));
+        assert_eq!(keymap.lookup("J"), Some(Action::NextItem));
+        assert_eq!(keymap.lookup("}"), Some(Action::NextItem));
+        assert_eq!(keymap.lookup("K"), Some(Action::PrevItem));
+        assert_eq!(keymap.lookup("{"), Some(Action::PrevItem));
+        assert_eq!(keymap.lookup("ctrl+d"), Some(Action::HalfPageDown));
+        assert_eq!(keymap.lookup("ctrl+u"), Some(Action::HalfPageUp));
+        assert_eq!(keymap.lookup("pgdown"), Some(Action::PageDown));
+        assert_eq!(keymap.lookup("pgup"), Some(Action::PageUp));
     }
 
     #[test]
@@ -272,5 +293,7 @@ mod tests {
         assert_eq!(name(KeyCode::Enter, KeyModifiers::NONE), "enter");
         assert_eq!(name(KeyCode::Up, KeyModifiers::SHIFT), "shift+up");
         assert_eq!(name(KeyCode::Char('?'), KeyModifiers::SHIFT), "?");
+        assert_eq!(name(KeyCode::Char('d'), KeyModifiers::CONTROL), "ctrl+d");
+        assert_eq!(name(KeyCode::PageDown, KeyModifiers::NONE), "pgdown");
     }
 }

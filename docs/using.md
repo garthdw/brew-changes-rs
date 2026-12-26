@@ -8,8 +8,8 @@ weight: 20
 # Review and upgrade
 
 1. Run `brew changes`. It lists every outdated formula and cask, with the installed and new versions. It fetches nothing yet, so the list opens at once.
-2. Move to a package with `↑` and `↓`, and press `Enter` to expand it. brew-changes fetches its changelog and shows the part between your version and the new one. [Changelog sources](changelog-sources.md) says where it looks.
-3. Scroll the changelog with `k` and `j`, or press `c` to open the whole changelog in your browser.
+2. Move to a package with `j`/`k` or `↓`/`↑`, and press `Enter` to expand it. brew-changes fetches its changelog and shows the part between your version and the new one. [Changelog sources](changelog-sources.md) says where it looks.
+3. Keep moving with `j`/`k` or `↓`/`↑` to scroll through the expanded changelog; at the top or bottom of its notes, movement hands off to the previous or next package. Use `J`/`K` (or `}`/`{`) to jump straight to the next or previous package header, `Ctrl+d`/`Ctrl+u` for half-page scrolling, `PgDn`/`PgUp` for full-page scrolling, or press `c` to open the whole changelog in your browser.
 4. Upgrade:
    - Press `u` to upgrade the highlighted package in place. If the upgrade fails, the row shows `[upgrade failed]`; expand it to see brew's output.
    - Press `a` to quit and upgrade every outdated package.
@@ -19,8 +19,10 @@ weight: 20
 
 | Key | Action |
 |-----|--------|
-| `↑`/`↓`, `K`/`J` | Move the cursor |
-| `k`/`j` | Scroll the expanded changelog, or move the cursor |
+| `↑`/`↓`, `k`/`j` | Move between packages, or scroll through an expanded changelog |
+| `K`/`J`, `{`/`}` | Jump straight to the previous or next package header |
+| `Ctrl+u`/`Ctrl+d` | Scroll half a page up or down |
+| `PgUp`/`PgDn` | Scroll a full page up or down |
 | `Enter` | Expand or collapse the changelog |
 | `o` | Open the package's homepage, or its repository, in the browser |
 | `g` | Open the package's GitHub repository |
