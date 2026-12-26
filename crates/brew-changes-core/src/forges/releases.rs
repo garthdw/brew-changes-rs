@@ -8,7 +8,9 @@ use std::cmp::Ordering;
 
 use crate::version::{compare, matches_tag, tag_prefix, tag_version};
 
-const MAX_RELEASE_PAGES: usize = 3;
+/// How many entries to look through, however many each page holds.
+const TARGETED_WALK_LIMIT: usize = 100;
+const OPEN_WALK_LIMIT: usize = 300;
 const RELEASE_CAP: usize = 10;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
@@ -68,20 +70,24 @@ impl Client {
             target,
             prereleases_only,
         } = range;
-        let pages = if target.is_empty() {
-            MAX_RELEASE_PAGES
+        let limit = if target.is_empty() {
+            OPEN_WALK_LIMIT
         } else {
-            1
+            TARGETED_WALK_LIMIT
         };
         let mut filtered = Vec::new();
-        let mut saw_any = false;
+        let mut seen = 0;
         let mut next = Some(url);
-        for _ in 0..pages {
-            let Some(url) = next.take() else { break };
+        while seen < limit
+            && let Some(url) = next.take()
+        {
             let (page, next_url) = self.get_json_page::<Page>(&url).await?;
-            next = next_url;
             let entries: Vec<Page::Item> = page.into_iter().collect();
-            saw_any |= !entries.is_empty();
+            if entries.is_empty() {
+                break;
+            }
+            seen += entries.len();
+            next = next_url;
             for release in entries.into_iter().map(&to_release) {
                 if prereleases_only && !release.prerelease {
                     continue;
@@ -90,7 +96,7 @@ impl Client {
                 if accumulate(&mut filtered, release, installed, target) {
                     return Ok(Walk {
                         releases: filtered,
-                        saw_any,
+                        saw_any: true,
                         reached_installed,
                     });
                 }
@@ -101,7 +107,7 @@ impl Client {
         }
         Ok(Walk {
             releases: filtered,
-            saw_any,
+            saw_any: seen > 0,
             reached_installed: false,
         })
     }
@@ -246,6 +252,44 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(tags(&got), ["v3.0.0", "v2.0.0"]);
+    }
+
+    #[tokio::test]
+    async fn small_pages_are_walked_to_the_installed_version() {
+        let (server, client) = setup().await;
+        let releases =
+            || Mock::given(path("/repos/o/r/releases")).and(query_param("per_page", "25"));
+        let next = format!(
+            r#"<{}/repos/o/r/releases?per_page=25&page=2>; rel="next""#,
+            server.uri()
+        );
+        releases()
+            .and(query_param("page", "2"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Link", next.replace("page=2", "page=3"))
+                    .set_body_json([tag("v2.0.0"), tag("v1.5.0"), tag("v1.0.0")]),
+            )
+            .mount(&server)
+            .await;
+        let newer: Vec<_> = (1..=25)
+            .rev()
+            .map(|number| tag(&format!("v3.0.0-alpha.{number}")))
+            .collect();
+        releases()
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Link", next)
+                    .set_body_json(newer),
+            )
+            .mount(&server)
+            .await;
+        let got = github()
+            .fetch_releases(&client, range("1.0.0", "2.0.0", false))
+            .await
+            .unwrap();
+        assert_eq!(tags(&got), ["v2.0.0", "v1.5.0"]);
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
     }
 
     #[tokio::test]

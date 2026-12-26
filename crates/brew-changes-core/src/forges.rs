@@ -368,6 +368,20 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[tokio::test]
+    async fn responses_are_requested_compressed() {
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::header_regex("accept-encoding", "gzip"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(["entry"]))
+            .mount(&server)
+            .await;
+        let got: Vec<String> = Client::for_test(&server.uri())
+            .get_json(&server.uri())
+            .await
+            .unwrap();
+        assert_eq!(got, ["entry"]);
+    }
+
+    #[tokio::test]
     async fn fetch_raw_plain_text() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
