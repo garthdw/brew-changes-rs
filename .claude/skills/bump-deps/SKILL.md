@@ -38,10 +38,10 @@ Ask with the question tool which new capabilities to take on. Implement them aft
 
 ## 4. Verify
 
-- The check line in `AGENTS.md`, including the `--features timing` clippy run. `tests/e2e.rs` needs tmux.
-- `cargo run --bin validate-changelogs -- 100` on the branch and on `main`, and compare: a change in how many packages resolve or fetch is a regression unless the report explains it.
+- `just check`. `tests/e2e.rs` needs tmux.
+- `just validate 100` on the branch and on `main`, and compare: a change in how many packages resolve or fetch is a regression unless the report explains it.
 - If `aws-lc-sys` or `cargo-zigbuild` moved, build a Linux release binary with `cargo zigbuild --release --bin brew-changes --target x86_64-unknown-linux-musl`.
-- Run the TUI with `scripts/run-with-fake-brew.sh` and expand a few changelogs. Say what couldn't be checked.
+- Run the TUI with `just run fake` and expand a few changelogs. Say what couldn't be checked.
 
 ## 5. Commit and open a PR
 

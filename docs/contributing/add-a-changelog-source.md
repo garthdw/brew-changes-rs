@@ -12,7 +12,7 @@ When brew-changes can't find a package's changelog, or shows the wrong part, add
 1. Find out why it fails:
 
    ```sh
-   cargo run --bin validate-changelogs -- --filter NAME
+   just validate --filter NAME
    ```
 
 2. Add an entry under the package's name. A formula from a third-party tap needs its full name, such as `dart-lang/dart/dart`. Use the fewest fields that work:
@@ -37,6 +37,6 @@ When brew-changes can't find a package's changelog, or shows the wrong part, add
 4. Run it over the most-installed packages, so a change to a shared entry doesn't break another:
 
    ```sh
-   cargo run --bin validate-changelogs -- 200
-   cargo run --bin validate-changelogs -- 200 -cask
+   just validate 200
+   just validate 200 -cask
    ```

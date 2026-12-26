@@ -7,10 +7,10 @@ description: Open, update or stack pull requests in brew-changes. Covers the che
 
 ## Before opening it
 
-1. Run the check line in `AGENTS.md`, and `scripts/docs` if the docs changed.
+1. Run `just check`, and `just docs` if the docs changed.
 2. Read `git diff <base>...HEAD`. Look for a doc page that is now wrong, and names or tokens from a real machine.
-3. For a change to how changelogs are found or trimmed, run `validate-changelogs` over the top packages on the base and on the branch, and compare (`docs/contributing/testing.md`).
-4. For a change to the interface, try it with `scripts/run-with-fake-brew.sh` in tmux.
+3. For a change to how changelogs are found or trimmed, run `just validate` over the top packages on the base and on the branch, and compare (`docs/contributing/testing.md`).
+4. For a change to the interface, try it with `just run fake` in tmux.
 
 ## Description
 
@@ -33,7 +33,7 @@ A change to what brew-changes draws needs a picture from before and one from aft
 2. Run the fake brew, which shows made-up packages and never your own, in a detached tmux session of a fixed size:
 
    ```sh
-   tmux new -d -s brew-changes-shot -x 100 -y 30 scripts/run-with-fake-brew.sh --theme "Monokai Extended Origin"
+   tmux new -d -s brew-changes-shot -x 100 -y 30 just run fake --theme "Monokai Extended Origin"
    ```
 
    It still reads your `keymap.json` and `theme.json`, so pass the same `--theme` for both pictures. Send the keys that reach the state to show with `tmux send-keys`. Images in a changelog don't survive a tmux capture: say so if the change is to them.

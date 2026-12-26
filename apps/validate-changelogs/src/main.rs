@@ -1,7 +1,7 @@
 // Dev tool, not shipped: runs the app's own resolution and fetch over real
 // packages so regressions show up across many repos.
 //
-// Usage: cargo run --bin validate-changelogs -- [-cask] [-outdated] [N] [--filter NAME]...
+// Usage: just validate [-cask] [-outdated] [N] [--filter NAME]...
 //
 // `--filter` (repeatable) checks only the named formulae/casks, or narrows
 // `-outdated` to them.

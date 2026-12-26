@@ -44,19 +44,20 @@
 ## Commands
 
 ```sh
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --features timing -- -D warnings && cargo test
-cargo run --bin brew-changes                       # the TUI
-cargo run --bin validate-changelogs -- 100 [-cask] # resolution/fetch over real top packages
-cargo run --bin validate-changelogs -- -outdated
-cargo run --bin validate-changelogs -- --filter htop --filter zed  # only these (narrows -outdated too)
-scripts/run-with-fake-brew.sh [args]               # the TUI with a fake brew and local fake GitHub
-cargo build --release --bin brew-changes --features timing # then BREW_CHANGES_TIMING=<file> logs slow steps
-cargo flamegraph --profile profiling --bin brew-changes    # release with symbols
+just                                               # list the recipes
+just check                                         # fmt, clippy with and without `timing`, and tests
+just run                                           # the TUI
+just validate 100 [-cask]                          # resolution/fetch over real top packages
+just validate -outdated
+just validate --filter htop --filter zed           # only these (narrows -outdated too)
+just run fake [args]                               # the TUI with a fake brew and local fake GitHub
+just build-timing                                  # then BREW_CHANGES_TIMING=<file> logs slow steps
+just profile                                       # flame graph of a release with symbols; needs cargo-flamegraph
 goreleaser release --snapshot --skip=publish --clean   # stages prebuilt/brew-changes-<target>/brew-changes (release.yml builds them)
-scripts/docs                                       # lint, link-check and build the docs site; `scripts/docs serve` previews it
+just docs                                          # lint, link-check and build the docs site; `just docs-serve` previews it
 ```
 
-The shell is zsh, which doesn't word-split unquoted variables: with `args="--filter a --filter b"`, `validate-changelogs $args` gets one argument, so the filter is silently ignored and it validates the default top packages instead. Use an array (`args=(--filter a --filter b)`, then `"${args[@]}"`) or run the command under `bash -c`. Check that the output lists the packages you asked for.
+The shell is zsh, which doesn't word-split unquoted variables: with `args="--filter a --filter b"`, `just validate $args` gets one argument, so the filter is silently ignored and it validates the default top packages instead. Use an array (`args=(--filter a --filter b)`, then `"${args[@]}"`) or run the command under `bash -c`. Check that the output lists the packages you asked for.
 
 ## Architecture
 

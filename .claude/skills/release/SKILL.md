@@ -17,7 +17,7 @@ as part of creating the release — do not `git tag`/`git push` separately first
    with uncommitted or unpushed changes — commit or stash first, per normal git-safety rules.
    Then run the checks:
    ```sh
-   cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+   just check
    ```
 
 2. **Find the last release tag and diff since it:**
