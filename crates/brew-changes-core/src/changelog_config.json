@@ -95,7 +95,7 @@
   "postgresql": { "url": "https://www.postgresql.org/docs/release/{version}/" },
   "python": { "url": "https://docs.python.org/{major.minor}/whatsnew/changelog.html" },
   "qbittorrent": { "repo": "qbittorrent/qBittorrent" },
-  "qemu": { "repo": "qemu/qemu" },
+  "qemu": { "url": "https://wiki.qemu.org/ChangeLog/{major.minor}", "version": "{major.minor}" },
   "rar": { "url": "https://www.rarlab.com/rarnew.htm", "heading": "Version {version}" },
   "raycast": { "url": "https://www.raycast.com/changelog", "heading": "[v{version}]({*}", "version": "{major.minor}" },
   "redis": { "repo": "redis/redis" },
@@ -113,9 +113,10 @@
   "virtualbox": { "url": "https://www.virtualbox.org/wiki/Changelog-{major.minor}", "heading": "**VirtualBox {version}** {*}" },
   "visual-studio-code": { "repo": "microsoft/vscode" },
   "vlc": { "url": "https://github.com/videolan/vlc/blob/{major}.0.x/NEWS", "heading": "Changes between {*} and {version}:" },
-  "wget": { "url": "https://cgit.git.savannah.gnu.org/cgit/wget.git/plain/NEWS", "heading": "* Noteworthy changes in release {version} ({*}" },
+  "wget": { "url": "https://gitlab.com/gnuwget/wget/-/raw/master/NEWS", "heading": "* Noteworthy changes in release {version} ({*}" },
   "wireshark-app": { "url": "https://www.wireshark.org/docs/relnotes/wireshark-{version}.html" },
   "xz": { "heading": "{version} ({*}" },
   "zed": { "repo": "zed-industries/zed" },
-  "zed@preview": { "repo": "zed-industries/zed", "prerelease": true, "version": "{version}-pre" }
+  "zed@preview": { "repo": "zed-industries/zed", "prerelease": true, "version": "{version}-pre" },
+  "zsh": { "url": "https://github.com/zsh-users/zsh/blob/zsh-{version}/NEWS", "heading": "Changes {*} {version}", "version": "{major.minor}" }
 }
