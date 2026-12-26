@@ -320,6 +320,19 @@ mod tests {
     }
 
     #[test]
+    fn template_with_installed_in_the_same_series_ends_at_that_series() {
+        let content = "Changes since 5.9\nnew\nChanges from 5.8.1 to 5.9\nold";
+        let section = trim_to_range(
+            content,
+            "5.9",
+            "5.9",
+            "Changes {*} {version}",
+            Order::NewestFirst,
+        );
+        assert_eq!(section.text, "Changes since 5.9\nnew");
+    }
+
+    #[test]
     fn template_ignores_markdown_headings() {
         let content = "## 2.0.0\nVersion 2.0.0 (2026)\nnew\nVersion 1.0.0 (2025)\nold";
         let section = trim_to_range(
