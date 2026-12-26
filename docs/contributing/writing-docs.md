@@ -7,7 +7,7 @@ weight: 50
 
 # Writing docs
 
-These rules apply to every page under `docs/`. They build on the [Google developer documentation style guide](https://developers.google.com/style), with British spelling. Run `scripts/docs` to check a change against the rules that a linter can check.
+These rules apply to every page under `docs/`. They build on the [Google developer documentation style guide](https://developers.google.com/style), with British spelling. Run `just docs` to check a change against the rules that a linter can check.
 
 When a change to the code makes a page wrong or incomplete, update the page in the same change.
 
@@ -78,9 +78,9 @@ Use British spelling: colour, behaviour, recognise, centre. Vale checks the comm
 
 ## Check a change
 
-1. Run `scripts/docs`. It lints the pages with Vale, checks the links and the Mermaid diagrams, and builds the site. The docs have no warnings, so fix any that it prints.
-2. Run `scripts/docs serve`, and read the page at `http://localhost:1313/brew-changes-rs/`.
+1. Run `just docs`. It lints the pages with Vale, checks the links and the Mermaid diagrams, and builds the site. The docs have no warnings, so fix any that it prints.
+2. Run `just docs-serve`, and read the page at `http://localhost:1313/brew-changes-rs/`.
 
-`scripts/docs` needs `vale`, `hugo`, `go` and `npx`: `brew install vale hugo go node`.
+`just docs` needs `vale`, `hugo`, `go` and `npx`: `brew install vale hugo go node`.
 
 `docs-site/` holds the [Hugo](https://gohugo.io) project that builds the site, on the [Hextra](https://imfing.github.io/hextra/) theme. Its layouts, the checks and the Vale rules come from [docs-kit](https://github.com/garthdw/docs-kit), which `docs-site/go.mod` pins. The `docs` workflow checks the docs on each pull request that changes them, and publishes the site to GitHub Pages when a release is published. The site describes the latest release, so a change on `main` waits for the next one. To fix a page sooner, run the workflow by hand on a branch or tag that has the fix.
