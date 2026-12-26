@@ -34,10 +34,14 @@ Key names are characters such as `"j"` and `"K"`, and names such as `"ctrl+e"`, 
 
 | Action | Default keys |
 |--------|--------------|
-| `move-up` | `↑`, `K` |
-| `move-down` | `↓`, `J` |
-| `move-up-or-scroll-up` | `k` |
-| `move-down-or-scroll-down` | `j` |
+| `move-up` | `↑`, `k` |
+| `move-down` | `↓`, `j` |
+| `prev-item` | `K`, `{` |
+| `next-item` | `J`, `}` |
+| `half-page-up` | `Ctrl+u` |
+| `half-page-down` | `Ctrl+d` |
+| `page-up` | `PgUp` |
+| `page-down` | `PgDn` |
 | `toggle-expand` | `Enter` |
 | `open-homepage` | `o` |
 | `open-github` | `g` |

@@ -392,10 +392,10 @@ impl App {
     fn theme_picker_key(&mut self, key: &str, mut selected: usize) {
         let action = self.keymap.lookup(key);
         match action {
-            Some(Action::MoveUp | Action::MoveUpOrScrollUp) => {
+            Some(Action::MoveUp | Action::PrevItem) => {
                 selected = selected.saturating_sub(1);
             }
-            Some(Action::MoveDown | Action::MoveDownOrScrollDown) => {
+            Some(Action::MoveDown | Action::NextItem) => {
                 selected = (selected + 1).min(self.themes.len().saturating_sub(1));
             }
             Some(Action::ToggleExpand) => return self.active = selected,
@@ -412,12 +412,15 @@ impl App {
     fn licences_key(&self, key: &str, offset: usize) -> Option<usize> {
         // Popups stop above the footer.
         let page = usize::from((self.height + HEADER_LINES).saturating_sub(view::POPUP_CHROME));
+        let half = (page / 2).max(1);
         let offset = match (self.keymap.lookup(key), key) {
             (Some(Action::Quit | Action::Help), _) | (_, "esc") => return None,
-            (Some(Action::MoveUp | Action::MoveUpOrScrollUp), _) => offset.saturating_sub(1),
-            (Some(Action::MoveDown | Action::MoveDownOrScrollDown), _) => offset + 1,
-            (_, "pgup") => offset.saturating_sub(page),
-            (_, "pgdown" | "space") => offset + page,
+            (Some(Action::MoveUp | Action::PrevItem), _) => offset.saturating_sub(1),
+            (Some(Action::MoveDown | Action::NextItem), _) => offset + 1,
+            (Some(Action::HalfPageUp), _) => offset.saturating_sub(half),
+            (Some(Action::HalfPageDown), _) => offset + half,
+            (Some(Action::PageUp), _) => offset.saturating_sub(page),
+            (Some(Action::PageDown), _) | (_, "space") => offset + page,
             _ => offset,
         };
         Some(offset.min(view::LICENCES.len().saturating_sub(page)))
@@ -447,14 +450,14 @@ impl App {
             return vec![];
         };
         match action {
-            Action::MoveUpOrScrollUp if item.expanded => {
-                self.offset = self.offset.saturating_sub(1)
-            }
-            Action::MoveDownOrScrollDown if item.expanded => {
-                self.offset = (self.offset + 1).min(self.max_offset())
-            }
-            Action::MoveUp | Action::MoveUpOrScrollUp => self.move_cursor(-1),
-            Action::MoveDown | Action::MoveDownOrScrollDown => self.move_cursor(1),
+            Action::MoveUp => self.step_up(),
+            Action::MoveDown => self.step_down(),
+            Action::PrevItem => self.move_cursor(-1),
+            Action::NextItem => self.move_cursor(1),
+            Action::HalfPageUp => self.scroll_by(-(self.half_page() as isize)),
+            Action::HalfPageDown => self.scroll_by(self.half_page() as isize),
+            Action::PageUp => self.scroll_by(-(self.height.max(1) as isize)),
+            Action::PageDown => self.scroll_by(self.height.max(1) as isize),
             Action::ToggleExpand => {
                 item.expanded = !item.expanded;
                 let fetch = item.expanded && item.body.is_none() && item.loading_stage.is_none();
@@ -502,6 +505,88 @@ impl App {
         vec![]
     }
 
+    fn half_page(&self) -> usize {
+        (self.height as usize / 2).max(1)
+    }
+
+    fn item_span(&self, index: usize) -> Option<(usize, usize)> {
+        let &start = self.item_lines.get(index)?;
+        let end = self
+            .item_lines
+            .get(index + 1)
+            .copied()
+            .unwrap_or(self.line_count);
+        Some((start, end))
+    }
+
+    fn item_at_line(&self, line: usize) -> Option<usize> {
+        if self.item_lines.is_empty() {
+            return None;
+        }
+        Some(
+            self.item_lines
+                .partition_point(|&start| start <= line)
+                .saturating_sub(1),
+        )
+    }
+
+    fn step_down(&mut self) {
+        let Some((_, end)) = self.item_span(self.cursor) else {
+            return;
+        };
+        let height = self.height as usize;
+        if end > self.offset.saturating_add(height) && self.offset < self.max_offset() {
+            self.offset += 1;
+            return;
+        }
+        if self.cursor + 1 < self.items.len() {
+            self.cursor += 1;
+            self.scroll_to_cursor();
+        }
+    }
+
+    fn step_up(&mut self) {
+        let Some((start, _)) = self.item_span(self.cursor) else {
+            return;
+        };
+        if self.offset > start {
+            self.offset -= 1;
+            return;
+        }
+        if self.cursor > 0 {
+            self.cursor -= 1;
+            // Land at the bottom of an expanded previous item instead of jumping to its header.
+            if let Some((_, prev_end)) = self.item_span(self.cursor) {
+                self.scroll_to_line(prev_end.saturating_sub(1));
+            }
+        }
+    }
+
+    fn scroll_by(&mut self, delta: isize) {
+        if self.items.is_empty() {
+            return;
+        }
+        self.offset = self
+            .offset
+            .saturating_add_signed(delta)
+            .min(self.max_offset());
+        let height = self.height as usize;
+        let view_end = self.offset.saturating_add(height);
+        let still_visible = self
+            .item_span(self.cursor)
+            .is_some_and(|(start, end)| start < view_end && end > self.offset);
+        if !still_visible {
+            let anchor = if delta >= 0 {
+                self.offset
+            } else {
+                view_end.saturating_sub(1)
+            };
+            if let Some(index) = self.item_at_line(anchor) {
+                self.cursor = index;
+            }
+        }
+    }
+
     fn move_cursor(&mut self, delta: isize) {
         if self.items.is_empty() {
             return;
@@ -521,10 +606,14 @@ impl App {
         let Some(&target) = self.item_lines.get(self.cursor) else {
             return;
         };
+        self.scroll_to_line(target);
+    }
+
+    fn scroll_to_line(&mut self, target: usize) {
         let height = self.height as usize;
         if target < self.offset {
             self.offset = target;
-        } else if target >= self.offset + height {
+        } else if target >= self.offset.saturating_add(height) {
             self.offset = target + 1 - height;
         }
         self.offset = self.offset.min(self.max_offset());
@@ -896,36 +985,146 @@ mod tests {
     }
 
     #[test]
-    fn arrow_keys_move_cursor() {
+    fn arrow_and_jk_move_identically_when_collapsed() {
         let mut app = ready(items(3));
         key(&mut app, "down");
         assert_eq!(app.cursor, 1);
-        key(&mut app, "up");
-        assert_eq!(app.cursor, 0);
-        key(&mut app, "J");
-        assert_eq!(app.cursor, 1);
-    }
-
-    #[test]
-    fn jk_move_cursor_when_collapsed() {
-        let mut app = ready(items(3));
         key(&mut app, "j");
+        assert_eq!(app.cursor, 2);
+        key(&mut app, "up");
         assert_eq!(app.cursor, 1);
         key(&mut app, "k");
         assert_eq!(app.cursor, 0);
     }
 
     #[test]
-    fn jk_scroll_when_expanded() {
-        let mut app = ready(items(1));
+    fn jump_keys_skip_expanded_body() {
+        let mut app = ready(items(3));
         app.items[0].expanded = true;
         app.items[0].body = Some("line\n\n".repeat(50));
         app.refresh();
-        key(&mut app, "j");
+        key(&mut app, "J");
+        assert_eq!(app.cursor, 1);
+        key(&mut app, "K");
         assert_eq!(app.cursor, 0);
-        assert_eq!(app.offset, 1);
-        key(&mut app, "k");
         assert_eq!(app.offset, 0);
+        key(&mut app, "}");
+        assert_eq!(app.cursor, 1);
+        key(&mut app, "{");
+        assert_eq!(app.cursor, 0);
+    }
+
+    #[test]
+    fn jk_and_arrows_scroll_expanded_and_hand_off() {
+        let mut app = ready(items(3));
+        app.height = 5;
+        app.items[1].expanded = true;
+        // Separate paragraphs so markdown keeps them on distinct lines.
+        app.items[1].body = Some(
+            (0..10)
+                .map(|i| format!("l{i}"))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        );
+        app.refresh();
+        let (item1_start, item1_end) = app.item_span(1).unwrap();
+        assert_eq!(item1_start, 1);
+
+        // Down from collapsed item 0 lands on item 1 header.
+        key(&mut app, "j");
+        assert_eq!((app.cursor, app.offset), (1, 0));
+
+        // Down scrolls through item 1 until its last line is visible.
+        key(&mut app, "down");
+        assert_eq!((app.cursor, app.offset), (1, 1));
+        while app.offset + usize::from(app.height) < item1_end {
+            key(&mut app, "j");
+            assert_eq!(app.cursor, 1);
+        }
+        assert_eq!(app.offset + app.height as usize, item1_end);
+
+        // Next down advances to item 2.
+        key(&mut app, "down");
+        assert_eq!(app.cursor, 2);
+        assert_eq!(app.offset + app.height as usize, item1_end + 1);
+
+        // Up from item 2 hands off to item 1 without jumping to its header.
+        key(&mut app, "k");
+        assert_eq!(app.cursor, 1);
+        assert!(app.offset > item1_start);
+
+        // Up scrolls back to item 1's header, then hands off to item 0.
+        while app.offset > item1_start {
+            key(&mut app, "up");
+            assert_eq!(app.cursor, 1);
+        }
+        assert_eq!(app.offset, item1_start);
+        key(&mut app, "k");
+        assert_eq!((app.cursor, app.offset), (0, 0));
+    }
+
+    #[test]
+    fn short_expanded_item_advances_once_fully_visible() {
+        let mut app = ready(items(2));
+        app.height = 10;
+        app.items[0].expanded = true;
+        app.items[0].body = Some("short".into());
+        app.refresh();
+        // Whole expanded item (header + 3 framed lines) fits in viewport.
+        key(&mut app, "j");
+        assert_eq!((app.cursor, app.offset), (1, 0));
+        key(&mut app, "k");
+        assert_eq!((app.cursor, app.offset), (0, 0));
+    }
+
+    #[test]
+    fn page_and_half_page_scroll_update_cursor_when_offscreen() {
+        let mut app = ready(items(3));
+        app.height = 6;
+        app.items[0].expanded = true;
+        app.items[0].body = Some(
+            (0..20)
+                .map(|i| format!("l{i}"))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        );
+        app.refresh();
+
+        key(&mut app, "ctrl+d");
+        assert_eq!((app.cursor, app.offset), (0, 3));
+        key(&mut app, "pgdown");
+        assert_eq!((app.cursor, app.offset), (0, 9));
+        for _ in 0..10 {
+            key(&mut app, "pgdown");
+        }
+        assert_eq!(app.offset, app.max_offset());
+        assert_eq!(app.cursor, 0);
+
+        // Add another tall expanded item so paging down moves cursor off item 0.
+        app.items[1].expanded = true;
+        app.items[1].body = Some(
+            (0..10)
+                .map(|i| format!("m{i}"))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        );
+        app.refresh();
+        app.cursor = 0;
+        app.offset = 0;
+        while app.offset < app.item_lines[1] {
+            key(&mut app, "pgdown");
+        }
+        assert!(
+            app.cursor >= 1,
+            "cursor should follow viewport: {}",
+            app.cursor
+        );
+        key(&mut app, "ctrl+u");
+        assert!(app.offset < app.max_offset());
+        while app.offset > 0 {
+            key(&mut app, "pgup");
+        }
+        assert_eq!((app.cursor, app.offset), (0, 0));
     }
 
     #[test]

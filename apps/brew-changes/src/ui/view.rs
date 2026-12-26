@@ -73,12 +73,20 @@ pub static LICENCES: LazyLock<Vec<(Licence, String)>> = LazyLock::new(|| {
 
 const SPINNER: [&str; 8] = ["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"];
 
-const HELP_ROWS: [(&[Action], &str); 11] = [
-    (&[Action::MoveUp, Action::MoveDown], "move the cursor"),
+const HELP_ROWS: [(&[Action], &str); 13] = [
     (
-        &[Action::MoveUpOrScrollUp, Action::MoveDownOrScrollDown],
-        "scroll changelog (when expanded)",
+        &[Action::MoveUp, Action::MoveDown],
+        "move / scroll changelog",
     ),
+    (
+        &[Action::PrevItem, Action::NextItem],
+        "jump prev/next package",
+    ),
+    (
+        &[Action::HalfPageUp, Action::HalfPageDown],
+        "half-page up/down",
+    ),
+    (&[Action::PageUp, Action::PageDown], "page up/down"),
     (&[Action::ToggleExpand], "expand/collapse"),
     (&[Action::OpenHomepage], "open homepage"),
     (&[Action::OpenGithub], "open repo"),
@@ -395,9 +403,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 licence_lines(&app.theme),
                 Scroll::From(*offset),
                 format!(
-                    "[{}/{}] scroll  [pgup/pgdown] page  [esc] close",
-                    scroll(Action::MoveDownOrScrollDown, "j"),
-                    scroll(Action::MoveUpOrScrollUp, "k"),
+                    "[{}/{}] scroll  [{}/{}] page  [esc] close",
+                    scroll(Action::MoveDown, "j"),
+                    scroll(Action::MoveUp, "k"),
+                    scroll(Action::PageUp, "pgup"),
+                    scroll(Action::PageDown, "pgdown"),
                 ),
             );
         }
@@ -855,7 +865,8 @@ mod tests {
         let rendered = screen(&app);
         assert!(rendered.contains("About") && rendered.contains("press any key to close"));
         assert!(rendered.contains(&format!("brew-changes {}", env!("CARGO_PKG_VERSION"))));
-        assert!(rendered.contains("J/K/↑/↓"));
+        assert!(rendered.contains("j/k/↑/↓"));
+        assert!(rendered.contains("J/K/{/}"));
         assert!(rendered.contains("pick theme"));
     }
 
