@@ -22,7 +22,7 @@ When brew-changes can't find a package's changelog, or shows the wrong part, add
    | `repo` | The package has a repository that its Homebrew URLs don't mention. Give `owner/repo` for GitHub, or the repository's URL for another forge. |
    | `url` | The changelog isn't in a repository. Point at the page. |
    | `version` | The changelog writes versions differently, such as `{major.minor}` for a project that drops the patch number. |
-   | `heading` | brew-changes doesn't recognise the version headings. Describe the whole heading line, with `{version}` and `{*}` for any text. |
+   | `heading` | brew-changes doesn't recognise the version headings. Describe the whole heading line, with `{version}` and `{*}` for any text. If the page covers one release and opens with menus, name its first section instead. |
    | `order` | The changelog lists releases oldest first (`oldest-first`), or mixes the two (`mixed`). Needs a `heading`. |
    | `prerelease` | The package is a preview channel, whose releases GitHub marks as pre-releases. |
    | `commits` | The project has no changelog, releases or tags, and its version ends in the time of a commit. |
